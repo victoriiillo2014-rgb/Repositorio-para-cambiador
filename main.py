@@ -155,6 +155,7 @@ class PhotoCatalogApp:
         style.configure("TCombobox", padding=5)
 
     def clear(self):
+        self.root.unbind_all("<MouseWheel>")
         for child in self.root.winfo_children():
             child.destroy()
 
@@ -338,17 +339,11 @@ class PhotoCatalogApp:
                 self.category_window, width=event.width
             ),
         )
-        self.category_canvas.bind(
+        self.root.bind_all(
             "<MouseWheel>",
             lambda event: self.category_canvas.yview_scroll(
                 int(-event.delta / 120), "units"
-            ),
-        )
-        self.category_container.bind(
-            "<MouseWheel>",
-            lambda event: self.category_canvas.yview_scroll(
-                int(-event.delta / 120), "units"
-            ),
+            ) if self.category_canvas.winfo_exists() else None,
         )
 
         for key, label in CATEGORIES:
