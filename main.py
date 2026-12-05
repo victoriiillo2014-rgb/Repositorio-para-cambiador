@@ -76,6 +76,12 @@ class PhotoCatalogApp:
         self.destination = app_folder / "Repositorio de fotos"
         self.create_catalog_structure()
         self.preview_image = None
+        self.preview_source_image = None
+        self.preview_zoom = 1.0
+        self.preview_pan_x = 0.0
+        self.preview_pan_y = 0.0
+        self.preview_drag_start = None
+        self.preview_image_item = None
         self.category_vars = {}
         self.makeup_vars = {}
         self.accessory_vars = {}
@@ -301,8 +307,23 @@ class PhotoCatalogApp:
             preview_panel, text="", background="#ffffff", foreground="#667085", wraplength=440
         )
         self.filename_label.pack(anchor="w", pady=(5, 10))
-        self.preview_label = ttk.Label(preview_panel, text="Vista previa", background="#eef1f5", anchor="center")
-        self.preview_label.pack(fill="both", expand=True)
+        self.preview_canvas = tk.Canvas(
+            preview_panel, background="#eef1f5", highlightthickness=0, cursor="fleur"
+        )
+        self.preview_canvas.pack(fill="both", expand=True)
+        self.preview_canvas.bind("<Configure>", self.render_preview)
+        self.preview_canvas.bind("<MouseWheel>", self.zoom_preview)
+        self.preview_canvas.bind("<Button-4>", lambda event: self.zoom_preview_step(1, event.x, event.y))
+        self.preview_canvas.bind("<Button-5>", lambda event: self.zoom_preview_step(-1, event.x, event.y))
+        self.preview_canvas.bind("<ButtonPress-1>", self.start_preview_drag)
+        self.preview_canvas.bind("<B1-Motion>", self.drag_preview)
+        ttk.Label(
+            preview_panel,
+            text="Rueda: zoom · Mantén pulsado el botón izquierdo y arrastra para mover la foto",
+            background="#ffffff",
+            foreground="#667085",
+            wraplength=560,
+        ).pack(anchor="center", pady=(6, 0))
 
         categories_panel = ttk.Frame(body, style="Panel.TFrame", padding=14)
         categories_panel.pack(side="right", fill="y")
@@ -451,6 +472,70 @@ class PhotoCatalogApp:
         self.tattoo_location_combo.configure(values=locations)
         self.tattoo_location.set("")
 
+    def zoom_preview(self, event):
+        if event.delta:
+            self.zoom_preview_step(1 if event.delta > 0 else -1, event.x, event.y)
+        return "break"
+
+    def zoom_preview_step(self, direction, mouse_x=None, mouse_y=None):
+        if self.preview_source_image is None:
+            return
+        canvas = self.preview_canvas
+        center_x = canvas.winfo_width() / 2
+        center_y = canvas.winfo_height() / 2
+        mouse_x = center_x if mouse_x is None else mouse_x
+        mouse_y = center_y if mouse_y is None else mouse_y
+
+        old_zoom = self.preview_zoom
+        new_zoom = max(0.25, min(6.0, old_zoom * (1.2 if direction > 0 else 1 / 1.2)))
+        if new_zoom == old_zoom:
+            return
+
+        old_width = self.preview_source_image.width * old_zoom
+        old_height = self.preview_source_image.height * old_zoom
+        old_left = (canvas.winfo_width() - old_width) / 2 + self.preview_pan_x
+        old_top = (canvas.winfo_height() - old_height) / 2 + self.preview_pan_y
+        image_x = (mouse_x - old_left) / old_zoom
+        image_y = (mouse_y - old_top) / old_zoom
+
+        new_width = self.preview_source_image.width * new_zoom
+        new_height = self.preview_source_image.height * new_zoom
+        new_left = mouse_x - image_x * new_zoom
+        new_top = mouse_y - image_y * new_zoom
+        self.preview_zoom = new_zoom
+        self.preview_pan_x = new_left - (canvas.winfo_width() - new_width) / 2
+        self.preview_pan_y = new_top - (canvas.winfo_height() - new_height) / 2
+        self.render_preview()
+
+    def start_preview_drag(self, event):
+        self.preview_drag_start = (
+            event.x, event.y, self.preview_pan_x, self.preview_pan_y
+        )
+
+    def drag_preview(self, event):
+        if self.preview_drag_start is None:
+            return
+        start_x, start_y, pan_x, pan_y = self.preview_drag_start
+        self.preview_pan_x = pan_x + event.x - start_x
+        self.preview_pan_y = pan_y + event.y - start_y
+        self.render_preview()
+
+    def render_preview(self, _event=None):
+        if self.preview_source_image is None or not hasattr(self, "preview_canvas"):
+            return
+        canvas = self.preview_canvas
+        width = max(1, int(self.preview_source_image.width * self.preview_zoom))
+        height = max(1, int(self.preview_source_image.height * self.preview_zoom))
+        display = self.preview_source_image.resize((width, height), Image.Resampling.LANCZOS)
+        self.preview_image = ImageTk.PhotoImage(display)
+        left = (canvas.winfo_width() - width) / 2 + self.preview_pan_x
+        top = (canvas.winfo_height() - height) / 2 + self.preview_pan_y
+        if self.preview_image_item is None:
+            self.preview_image_item = canvas.create_image(left, top, image=self.preview_image, anchor="nw")
+        else:
+            canvas.coords(self.preview_image_item, left, top)
+            canvas.itemconfigure(self.preview_image_item, image=self.preview_image)
+
     def load_current_photo(self):
         if not self.files or self.index >= len(self.files):
             return
@@ -475,11 +560,22 @@ class PhotoCatalogApp:
             with Image.open(path) as source:
                 image = ImageOps.exif_transpose(source).convert("RGB")
                 image.thumbnail((620, 520))
-                self.preview_image = ImageTk.PhotoImage(image)
-            self.preview_label.configure(image=self.preview_image, text="")
+                self.preview_source_image = image.copy()
+            self.preview_zoom = 1.0
+            self.preview_pan_x = 0.0
+            self.preview_pan_y = 0.0
+            self.preview_image_item = None
+            self.preview_canvas.delete("all")
+            self.render_preview()
         except Exception as exc:
+            self.preview_source_image = None
             self.preview_image = None
-            self.preview_label.configure(image="", text=f"No se puede mostrar la vista previa.\n{exc}")
+            self.preview_canvas.delete("all")
+            self.preview_canvas.create_text(
+                20, 20, anchor="nw",
+                text=f"No se puede mostrar la vista previa.\n{exc}",
+                fill="#667085",
+            )
 
     def selected_destinations(self):
         targets = []
