@@ -18,6 +18,7 @@ El ZIP contiene el ejecutable y sus archivos internos. No muevas el EXE fuera de
 - Selección múltiple de fotografías.
 - Cola de trabajo con contador y botón «Descartar foto».
 - Detección de fotografías ya procesadas mediante huella SHA-256, incluso si se cambia el nombre del archivo.
+- Panel de categorías desplazable para acceder a todas las opciones sin que los desplegables se solapen.
 - Selección de categorías para cada fotografía.
 - Copia (nunca mueve ni elimina los originales) a todas las carpetas marcadas.
 - Registro interno de huellas de fotos catalogadas o descartadas para no volver a mostrarlas.
