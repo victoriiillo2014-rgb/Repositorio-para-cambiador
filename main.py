@@ -1,5 +1,6 @@
 import os
 import shutil
+import sys
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
@@ -58,7 +59,9 @@ class PhotoCatalogApp:
 
         self.files = []
         self.index = 0
-        self.destination = Path(__file__).resolve().parent / "Fotos_Cambiador"
+        app_folder = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+        self.destination = app_folder / "Repositorio de fotos"
+        self.create_catalog_structure()
         self.preview_image = None
         self.category_vars = {}
         self.makeup_vars = {}
@@ -68,6 +71,21 @@ class PhotoCatalogApp:
         self.configure_style()
         self.show_home()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+
+    def create_catalog_structure(self):
+        """Prepara todas las carpetas del catálogo desde la primera apertura."""
+        self.destination.mkdir(parents=True, exist_ok=True)
+        for key, _label in CATEGORIES:
+            (self.destination / key).mkdir(parents=True, exist_ok=True)
+
+        for key, _label in MAKEUP_OPTIONS:
+            (self.destination / "maquillaje" / key).mkdir(parents=True, exist_ok=True)
+
+        for zone, locations in TATTOO_ZONES.items():
+            for location in locations:
+                (self.destination / "tatuajes" / safe_name(zone) / safe_name(location)).mkdir(
+                    parents=True, exist_ok=True
+                )
 
     def configure_style(self):
         self.root.configure(bg="#f3f5f8")
@@ -137,7 +155,14 @@ class PhotoCatalogApp:
     def choose_destination(self):
         selected = filedialog.askdirectory(title="Elige la carpeta donde crear el catálogo")
         if selected:
+            previous_destination = self.destination
             self.destination = Path(selected)
+            try:
+                self.create_catalog_structure()
+            except OSError as exc:
+                self.destination = previous_destination
+                messagebox.showerror("No se pudo preparar la carpeta", str(exc))
+                return
             if hasattr(self, "destination_label") and self.destination_label.winfo_exists():
                 self.destination_label.configure(text=str(self.destination))
 
