@@ -1,0 +1,75 @@
+name: Catalogador · Compilar Windows y publicar ZIP
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Preparar Python en GitHub
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias de compilación
+        run: |
+          python -m pip install --upgrade pip
+          pip install --prefer-binary --retries 3 --timeout 60 -r requirements.txt
+          pip install --prefer-binary --retries 3 --timeout 60 pyinstaller
+
+      - name: Comprobar sintaxis
+        run: python -m compileall -q main.py
+
+      - name: Comprobar importación
+        run: python -c "import main; print('Importación correcta')"
+
+      - name: Crear aplicación Windows
+        run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name Catalogador main.py
+
+      - name: Verificar ejecutable
+        shell: pwsh
+        run: |
+          if (!(Test-Path "dist\Catalogador\Catalogador.exe")) {
+            throw "No se ha generado Catalogador.exe"
+          }
+          if (!(Test-Path "dist\Catalogador\_internal")) {
+            throw "Faltan los archivos internos de la aplicación."
+          }
+
+      - name: Crear ZIP listo para Windows
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist\Catalogador" -DestinationPath "dist\Catalogador-Windows.zip" -Force
+          if (!(Test-Path "dist\Catalogador-Windows.zip")) {
+            throw "No se ha creado el ZIP."
+          }
+
+      - name: Publicar como artefacto de Actions
+        uses: actions/upload-artifact@v4
+        with:
+          name: Catalogador-Windows
+          path: dist/Catalogador-Windows.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publicar GitHub Release
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Catalogador - Última versión
+          body: Descarga Catalogador-Windows.zip, descomprímelo y ejecuta Catalogador.exe. No necesitas instalar Python.
+          make_latest: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: dist/Catalogador-Windows.zip
