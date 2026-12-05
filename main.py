@@ -621,7 +621,7 @@ class PhotoCatalogApp:
     def choose_crop_category(self):
         choices = []
         exact_size_categories = {
-            "pose", "fondo", "ropa", "parte_arriba", "parte_abajo", "calzado", "peinado"
+            "pose", "fondo", "ropa", "parte_arriba", "parte_abajo", "peinado"
         }
         for key, label in CATEGORIES:
             choices.append((label, key, key in exact_size_categories))
