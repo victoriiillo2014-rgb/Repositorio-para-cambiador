@@ -36,6 +36,7 @@ ACCESSORY_OPTIONS = [
     ("anillos", "Anillos"),
     ("tobilleras", "Tobilleras"),
     ("piercing", "Piercing"),
+    ("relojes", "Relojes"),
 ]
 
 MAKEUP_OPTIONS = [
@@ -82,6 +83,12 @@ class PhotoCatalogApp:
         self.preview_pan_y = 0.0
         self.preview_drag_start = None
         self.preview_image_item = None
+        self.preview_fit_scale = 1.0
+        self.preview_render_scale = 1.0
+        self.preview_crop_mode = False
+        self.preview_crop_start = None
+        self.preview_crop_rect = None
+        self.crop_records = []
         self.category_vars = {}
         self.makeup_vars = {}
         self.accessory_vars = {}
@@ -231,6 +238,20 @@ class PhotoCatalogApp:
             messagebox.showwarning("Sin fotografías", "No se han encontrado archivos válidos.")
             return
 
+        recognized_count = 0
+        for path in valid:
+            try:
+                if self.photo_hash(path) in self.processed_hashes:
+                    recognized_count += 1
+            except OSError:
+                pass
+        redo_recognized = False
+        if recognized_count:
+            redo_recognized = messagebox.askyesno(
+                "Fotografías reconocidas",
+                f"He reconocido {recognized_count} fotografía(s) que ya habías procesado.\n\n¿Quieres volver a catalogarlas?",
+            )
+
         pending = []
         seen_in_selection = set()
         duplicates = 0
@@ -241,7 +262,7 @@ class PhotoCatalogApp:
             except OSError:
                 unreadable += 1
                 continue
-            if fingerprint in self.processed_hashes or fingerprint in seen_in_selection:
+            if (fingerprint in self.processed_hashes and not redo_recognized) or fingerprint in seen_in_selection:
                 duplicates += 1
                 continue
             seen_in_selection.add(fingerprint)
@@ -250,7 +271,7 @@ class PhotoCatalogApp:
         if duplicates or unreadable:
             message = []
             if duplicates:
-                message.append(f"{duplicates} repetida(s) u omitida(s) porque ya se habían procesado")
+                message.append(f"{duplicates} repetida(s) u omitida(s) porque ya se habían procesado o aparecían duplicadas en la selección")
             if unreadable:
                 message.append(f"{unreadable} archivo(s) que no se pudieron leer")
             messagebox.showinfo("Revisión de fotografías", "\n".join(message))
@@ -317,6 +338,8 @@ class PhotoCatalogApp:
         self.preview_canvas.bind("<Button-5>", lambda event: self.zoom_preview_step(-1, event.x, event.y))
         self.preview_canvas.bind("<ButtonPress-1>", self.start_preview_drag)
         self.preview_canvas.bind("<B1-Motion>", self.drag_preview)
+        self.preview_canvas.bind("<ButtonRelease-1>", self.finish_preview_drag)
+        ttk.Button(preview_panel, text="Marcar recorte", command=self.toggle_crop_mode).pack(anchor="center", pady=(6, 0))
         ttk.Label(
             preview_panel,
             text="Rueda: zoom · Mantén pulsado el botón izquierdo y arrastra para mover la foto",
@@ -366,6 +389,16 @@ class PhotoCatalogApp:
                 int(-event.delta / 120), "units"
             ) if self.category_canvas.winfo_exists() else None,
         )
+
+        ttk.Label(
+            preview_panel,
+            text="Activa ‘Marcar recorte’, dibuja un rectángulo y elige su categoría. Puedes deshacer recortes.",
+            background="#ffffff", foreground="#667085", wraplength=560,
+        ).pack(anchor="center", pady=(4, 0))
+
+        self.crop_list_label = ttk.Label(categories_panel, text="Recortes: 0", background="#ffffff", foreground="#667085")
+        self.crop_list_label.pack(anchor="w", pady=(0, 6))
+        ttk.Button(categories_panel, text="Deshacer último recorte", command=self.undo_crop).pack(anchor="w", pady=(0, 8))
 
         for key, label in CATEGORIES:
             var = tk.BooleanVar(value=False)
@@ -491,28 +524,50 @@ class PhotoCatalogApp:
         if new_zoom == old_zoom:
             return
 
-        old_width = self.preview_source_image.width * old_zoom
-        old_height = self.preview_source_image.height * old_zoom
+        scale = self.preview_render_scale
+        old_width = self.preview_source_image.width * scale
+        old_height = self.preview_source_image.height * scale
         old_left = (canvas.winfo_width() - old_width) / 2 + self.preview_pan_x
         old_top = (canvas.winfo_height() - old_height) / 2 + self.preview_pan_y
-        image_x = (mouse_x - old_left) / old_zoom
-        image_y = (mouse_y - old_top) / old_zoom
+        image_x = (mouse_x - old_left) / scale
+        image_y = (mouse_y - old_top) / scale
 
-        new_width = self.preview_source_image.width * new_zoom
-        new_height = self.preview_source_image.height * new_zoom
-        new_left = mouse_x - image_x * new_zoom
-        new_top = mouse_y - image_y * new_zoom
+        fit = self.preview_fit_scale
+        new_scale = fit * new_zoom
+        new_width = self.preview_source_image.width * new_scale
+        new_height = self.preview_source_image.height * new_scale
+        new_left = mouse_x - image_x * new_scale
+        new_top = mouse_y - image_y * new_scale
         self.preview_zoom = new_zoom
         self.preview_pan_x = new_left - (canvas.winfo_width() - new_width) / 2
         self.preview_pan_y = new_top - (canvas.winfo_height() - new_height) / 2
         self.render_preview()
 
+    def toggle_crop_mode(self):
+        self.preview_crop_mode = not self.preview_crop_mode
+        self.preview_canvas.configure(cursor="crosshair" if self.preview_crop_mode else "fleur")
+        self.preview_drag_start = None
+        self.preview_crop_start = None
+        if not self.preview_crop_mode and self.preview_crop_rect is not None:
+            self.preview_canvas.delete(self.preview_crop_rect)
+            self.preview_crop_rect = None
+
     def start_preview_drag(self, event):
-        self.preview_drag_start = (
-            event.x, event.y, self.preview_pan_x, self.preview_pan_y
-        )
+        if self.preview_crop_mode:
+            self.preview_crop_start = (event.x, event.y)
+            if self.preview_crop_rect is not None:
+                self.preview_canvas.delete(self.preview_crop_rect)
+            self.preview_crop_rect = self.preview_canvas.create_rectangle(
+                event.x, event.y, event.x, event.y, outline="#e63946", width=2, dash=(4, 2)
+            )
+            return
+        self.preview_drag_start = (event.x, event.y, self.preview_pan_x, self.preview_pan_y)
 
     def drag_preview(self, event):
+        if self.preview_crop_mode and self.preview_crop_start is not None:
+            x0, y0 = self.preview_crop_start
+            self.preview_canvas.coords(self.preview_crop_rect, x0, y0, event.x, event.y)
+            return
         if self.preview_drag_start is None:
             return
         start_x, start_y, pan_x, pan_y = self.preview_drag_start
@@ -520,14 +575,111 @@ class PhotoCatalogApp:
         self.preview_pan_y = pan_y + event.y - start_y
         self.render_preview()
 
+    def finish_preview_drag(self, event):
+        if not self.preview_crop_mode or self.preview_crop_start is None:
+            self.preview_drag_start = None
+            return
+        x0, y0 = self.preview_crop_start
+        self.preview_crop_start = None
+        x1, y1 = event.x, event.y
+        if self.preview_crop_rect is not None:
+            self.preview_canvas.delete(self.preview_crop_rect)
+            self.preview_crop_rect = None
+        if abs(x1-x0) < 4 or abs(y1-y0) < 4:
+            return
+        box = self.canvas_box_to_original(x0, y0, x1, y1)
+        if box is None:
+            messagebox.showwarning("Recorte fuera de la foto", "Dibuja el recuadro sobre la fotografía.")
+            return
+        choice = self.choose_crop_category()
+        if choice is None:
+            return
+        label, relative_folder, exact = choice
+        self.crop_records.append({"box": box, "label": label, "folder": relative_folder, "exact": exact})
+        self.crop_list_label.configure(text=f"Recortes: {len(self.crop_records)}")
+        self.preview_crop_mode = False
+        self.preview_canvas.configure(cursor="fleur")
+
+    def canvas_box_to_original(self, x0, y0, x1, y1):
+        canvas = self.preview_canvas
+        width = self.preview_source_image.width
+        height = self.preview_source_image.height
+        scale = self.preview_render_scale
+        image_w, image_h = width * scale, height * scale
+        left = (canvas.winfo_width() - image_w) / 2 + self.preview_pan_x
+        top = (canvas.winfo_height() - image_h) / 2 + self.preview_pan_y
+        ox0 = int((min(x0, x1) - left) / scale)
+        oy0 = int((min(y0, y1) - top) / scale)
+        ox1 = int((max(x0, x1) - left) / scale)
+        oy1 = int((max(y0, y1) - top) / scale)
+        ox0, oy0 = max(0, ox0), max(0, oy0)
+        ox1, oy1 = min(width, ox1), min(height, oy1)
+        if ox1 <= ox0 or oy1 <= oy0:
+            return None
+        return (ox0, oy0, ox1, oy1)
+
+    def choose_crop_category(self):
+        choices = []
+        for key, label in CATEGORIES:
+            choices.append((label, key, key == "peinado"))
+        for key, label in ACCESSORY_OPTIONS:
+            choices.append((f"Accesorios / {label}", Path("accesorios") / key, False))
+        for key, label in MAKEUP_OPTIONS:
+            choices.append((f"Maquillaje / {label}", Path("maquillaje") / key, False))
+        for zone, locations in TATTOO_ZONES.items():
+            for location in locations:
+                choices.append((f"Tatuajes / {zone} / {location}", Path("tatuajes") / safe_name(zone) / safe_name(location), False))
+
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Categoría del recorte")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.resizable(False, False)
+        frame = ttk.Frame(dialog, padding=18)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="¿Qué has marcado en el recuadro?").pack(anchor="w", pady=(0, 8))
+        selected = tk.StringVar(value=choices[0][0])
+        combo = ttk.Combobox(frame, textvariable=selected, values=[item[0] for item in choices], state="readonly", width=42)
+        combo.pack(fill="x", pady=(0, 12))
+        result = {"choice": None}
+        def accept():
+            label = selected.get()
+            result["choice"] = next((item for item in choices if item[0] == label), None)
+            dialog.destroy()
+        def cancel():
+            dialog.destroy()
+        buttons = ttk.Frame(frame)
+        buttons.pack(fill="x")
+        ttk.Button(buttons, text="Cancelar", command=cancel).pack(side="right")
+        ttk.Button(buttons, text="Aceptar", command=accept).pack(side="right", padx=(0, 8))
+        dialog.protocol("WM_DELETE_WINDOW", cancel)
+        dialog.wait_window()
+        return result["choice"]
+
+    def undo_crop(self):
+        if not self.crop_records:
+            return
+        self.crop_records.pop()
+        self.crop_list_label.configure(text=f"Recortes: {len(self.crop_records)}")
+
     def render_preview(self, _event=None):
         if self.preview_source_image is None or not hasattr(self, "preview_canvas"):
             return
         canvas = self.preview_canvas
-        width = max(1, int(self.preview_source_image.width * self.preview_zoom))
-        height = max(1, int(self.preview_source_image.height * self.preview_zoom))
+        cw, ch = max(1, canvas.winfo_width()), max(1, canvas.winfo_height())
+        fit = min((cw - 20) / self.preview_source_image.width, (ch - 20) / self.preview_source_image.height)
+        fit = max(0.001, fit)
+        self.preview_fit_scale = fit
+        scale = fit * self.preview_zoom
+        render_w = self.preview_source_image.width * scale
+        render_h = self.preview_source_image.height * scale
+        cap = min(1.0, 3000 / max(render_w, render_h))
+        actual_scale = scale * cap
+        width = max(1, int(self.preview_source_image.width * actual_scale))
+        height = max(1, int(self.preview_source_image.height * actual_scale))
         display = self.preview_source_image.resize((width, height), Image.Resampling.LANCZOS)
         self.preview_image = ImageTk.PhotoImage(display)
+        self.preview_render_scale = actual_scale
         left = (canvas.winfo_width() - width) / 2 + self.preview_pan_x
         top = (canvas.winfo_height() - height) / 2 + self.preview_pan_y
         if self.preview_image_item is None:
@@ -549,6 +701,9 @@ class PhotoCatalogApp:
             var.set(False)
         for var in self.accessory_vars.values():
             var.set(False)
+        self.crop_records = []
+        if hasattr(self, "crop_list_label") and self.crop_list_label.winfo_exists():
+            self.crop_list_label.configure(text="Recortes: 0")
         self.makeup_frame.pack_forget()
         self.accessory_frame.pack_forget()
         self.tattoo_frame.pack_forget()
@@ -558,9 +713,10 @@ class PhotoCatalogApp:
 
         try:
             with Image.open(path) as source:
-                image = ImageOps.exif_transpose(source).convert("RGB")
-                image.thumbnail((620, 520))
-                self.preview_source_image = image.copy()
+                self.preview_source_image = ImageOps.exif_transpose(source).convert("RGB").copy()
+            self.crop_records = []
+            self.crop_list_label.configure(text="Recortes: 0")
+            self.preview_crop_mode = False
             self.preview_zoom = 1.0
             self.preview_pan_x = 0.0
             self.preview_pan_y = 0.0
@@ -642,11 +798,29 @@ class PhotoCatalogApp:
     def catalog_current(self):
         source = self.files[self.index]
         try:
-            targets = self.selected_destinations()
+            targets = self.selected_destinations() if any(var.get() for var in self.category_vars.values()) else []
+            if not targets and not self.crop_records:
+                raise ValueError("Marca una categoría de la fotografía o añade al menos un recorte.")
             for _category, folder in targets:
                 folder.mkdir(parents=True, exist_ok=True)
                 target = self.non_overwriting_path(folder, source.name)
                 shutil.copy2(source, target)
+            for number, record in enumerate(self.crop_records, start=1):
+                folder = self.destination / record["folder"]
+                folder.mkdir(parents=True, exist_ok=True)
+                x0, y0, x1, y1 = record["box"]
+                if not record["exact"]:
+                    box_w, box_h = x1-x0, y1-y0
+                    cx, cy = (x0+x1)/2, (y0+y1)/2
+                    new_w, new_h = box_w*1.5, box_h*1.5
+                    x0, y0 = int(cx-new_w/2), int(cy-new_h/2)
+                    x1, y1 = int(cx+new_w/2), int(cy+new_h/2)
+                    x0, y0 = max(0,x0), max(0,y0)
+                    x1, y1 = min(self.preview_source_image.width,x1), min(self.preview_source_image.height,y1)
+                crop = self.preview_source_image.crop((x0,y0,x1,y1))
+                filename = f"{source.stem}_recorte_{number}.jpg"
+                target = self.non_overwriting_path(folder, filename)
+                crop.save(target, format="JPEG", quality=95, optimize=True)
             self.mark_processed(source)
         except (ValueError, OSError, shutil.Error) as exc:
             messagebox.showerror("No se ha podido catalogar", str(exc))
