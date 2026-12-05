@@ -597,8 +597,8 @@ class PhotoCatalogApp:
         label, relative_folder, exact = choice
         self.crop_records.append({"box": box, "label": label, "folder": relative_folder, "exact": exact})
         self.crop_list_label.configure(text=f"Recortes: {len(self.crop_records)}")
-        self.preview_crop_mode = False
-        self.preview_canvas.configure(cursor="fleur")
+        # Mantener el modo de recorte activo para que se puedan marcar
+        # varios detalles seguidos; cada rectángulo se retira al asignarlo.
 
     def canvas_box_to_original(self, x0, y0, x1, y1):
         canvas = self.preview_canvas
