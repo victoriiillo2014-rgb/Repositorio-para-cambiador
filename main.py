@@ -307,6 +307,13 @@ class PhotoCatalogApp:
         buttons = ttk.Frame(outer)
         buttons.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(buttons, text="Cancelar cola", command=self.cancel_queue).pack(side="left")
+        ttk.Label(
+            buttons,
+            text="Ruleta: zoom · Arrastra: mover · Marca recorte para seleccionar un detalle",
+            style="Subtitle.TLabel",
+            wraplength=560,
+            justify="left",
+        ).pack(side="left", fill="x", expand=True, padx=(12, 12))
         ttk.Button(buttons, text="Descartar foto", command=self.discard_current).pack(side="right", padx=(0, 8))
         ttk.Button(
             buttons,
@@ -323,27 +330,24 @@ class PhotoCatalogApp:
 
         preview_panel = ttk.Frame(body, style="Panel.TFrame", padding=14)
         preview_panel.pack(side="left", fill="both", expand=True, padx=(0, 12))
-        ttk.Label(preview_panel, text="Fotografía actual", style="PanelTitle.TLabel").pack(anchor="w")
+        # Encabezado: título a la izquierda y botón de recorte centrado.
+        preview_header = ttk.Frame(preview_panel, style="Panel.TFrame")
+        preview_header.pack(fill="x")
+        preview_header.columnconfigure(0, weight=1)
+        preview_header.columnconfigure(1, weight=0)
+        preview_header.columnconfigure(2, weight=1)
+        ttk.Label(preview_header, text="Fotografía actual", style="PanelTitle.TLabel").grid(
+            row=0, column=0, sticky="w"
+        )
+        self.crop_mode_button = ttk.Button(
+            preview_header, text="Marcar recorte", command=self.toggle_crop_mode
+        )
+        self.crop_mode_button.grid(row=0, column=1, padx=8)
+        ttk.Frame(preview_header, style="Panel.TFrame").grid(row=0, column=2, sticky="ew")
         self.filename_label = ttk.Label(
             preview_panel, text="", background="#ffffff", foreground="#667085", wraplength=440
         )
-        self.filename_label.pack(anchor="w", pady=(5, 10))
-        # Franja compacta inferior: las instrucciones quedan junto al botón
-        # y dejan más altura disponible para visualizar la fotografía.
-        preview_footer = ttk.Frame(preview_panel, style="Panel.TFrame")
-        preview_footer.pack(side="bottom", fill="x", pady=(8, 0))
-        self.crop_mode_button = ttk.Button(
-            preview_footer, text="Marcar recorte", command=self.toggle_crop_mode
-        )
-        self.crop_mode_button.pack(side="left")
-        ttk.Label(
-            preview_footer,
-            text="Ruleta: zoom · Arrastra: mover · Marca recorte para seleccionar un detalle",
-            background="#ffffff",
-            foreground="#667085",
-            wraplength=650,
-            justify="right",
-        ).pack(side="right", fill="x", expand=True, padx=(12, 0))
+        self.filename_label.pack(anchor="w", pady=(5, 6))
 
         self.preview_canvas = tk.Canvas(
             preview_panel, background="#eef1f5", highlightthickness=0, cursor="fleur"
