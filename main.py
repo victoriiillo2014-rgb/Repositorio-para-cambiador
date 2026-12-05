@@ -307,8 +307,49 @@ class PhotoCatalogApp:
         categories_panel.pack(side="right", fill="y")
         ttk.Label(categories_panel, text="¿A qué categorías pertenece?", style="PanelTitle.TLabel").pack(anchor="w", pady=(0, 8))
 
-        self.category_container = ttk.Frame(categories_panel, style="Panel.TFrame")
-        self.category_container.pack(fill="both", expand=True)
+        # La lista de categorías tiene desplazamiento propio para que los
+        # desplegables largos no empujen ni tapen las opciones inferiores.
+        category_area = ttk.Frame(categories_panel, style="Panel.TFrame")
+        category_area.pack(fill="both", expand=True)
+
+        self.category_canvas = tk.Canvas(
+            category_area, background="#ffffff", highlightthickness=0, width=270
+        )
+        category_scrollbar = ttk.Scrollbar(
+            category_area, orient="vertical", command=self.category_canvas.yview
+        )
+        self.category_canvas.configure(yscrollcommand=category_scrollbar.set)
+        category_scrollbar.pack(side="right", fill="y")
+        self.category_canvas.pack(side="left", fill="both", expand=True)
+
+        self.category_container = ttk.Frame(self.category_canvas, style="Panel.TFrame")
+        self.category_window = self.category_canvas.create_window(
+            (0, 0), window=self.category_container, anchor="nw"
+        )
+        self.category_container.bind(
+            "<Configure>",
+            lambda _event: self.category_canvas.configure(
+                scrollregion=self.category_canvas.bbox("all")
+            ),
+        )
+        self.category_canvas.bind(
+            "<Configure>",
+            lambda event: self.category_canvas.itemconfigure(
+                self.category_window, width=event.width
+            ),
+        )
+        self.category_canvas.bind(
+            "<MouseWheel>",
+            lambda event: self.category_canvas.yview_scroll(
+                int(-event.delta / 120), "units"
+            ),
+        )
+        self.category_container.bind(
+            "<MouseWheel>",
+            lambda event: self.category_canvas.yview_scroll(
+                int(-event.delta / 120), "units"
+            ),
+        )
 
         for key, label in CATEGORIES:
             var = tk.BooleanVar(value=False)
