@@ -15,7 +15,6 @@ IMAGE_TYPES = (
 )
 
 CATEGORIES = [
-    ("base", "Foto base"),
     ("peinado", "Peinado"),
     ("unas_manos", "Uñas de manos"),
     ("unas_pies", "Uñas de pies"),
@@ -25,6 +24,16 @@ CATEGORIES = [
     ("fondo", "Fondo"),
     ("pose", "Pose"),
     ("calzado", "Calzado"),
+]
+
+ACCESSORY_OPTIONS = [
+    ("pendientes", "Pendientes"),
+    ("collares", "Collares"),
+    ("gargantillas", "Gargantillas"),
+    ("pulseras", "Pulseras"),
+    ("anillos", "Anillos"),
+    ("tobilleras", "Tobilleras"),
+    ("piercing", "Piercing"),
 ]
 
 MAKEUP_OPTIONS = [
@@ -65,6 +74,8 @@ class PhotoCatalogApp:
         self.preview_image = None
         self.category_vars = {}
         self.makeup_vars = {}
+        self.accessory_vars = {}
+        self.accessory_frame = None
         self.makeup_frame = None
         self.tattoo_frame = None
 
@@ -77,6 +88,9 @@ class PhotoCatalogApp:
         self.destination.mkdir(parents=True, exist_ok=True)
         for key, _label in CATEGORIES:
             (self.destination / key).mkdir(parents=True, exist_ok=True)
+
+        for key, _label in ACCESSORY_OPTIONS:
+            (self.destination / "accesorios" / key).mkdir(parents=True, exist_ok=True)
 
         for key, _label in MAKEUP_OPTIONS:
             (self.destination / "maquillaje" / key).mkdir(parents=True, exist_ok=True)
@@ -182,6 +196,7 @@ class PhotoCatalogApp:
         self.clear()
         self.category_vars = {}
         self.makeup_vars = {}
+        self.accessory_vars = {}
 
         outer = ttk.Frame(self.root, padding=18)
         outer.pack(fill="both", expand=True)
@@ -253,6 +268,21 @@ class PhotoCatalogApp:
                 command=lambda selected=key: self.makeup_changed(selected),
             ).pack(anchor="w", pady=1)
 
+        accessory_var = tk.BooleanVar(value=False)
+        self.category_vars["accesorios"] = accessory_var
+        ttk.Checkbutton(
+            self.category_container,
+            text="Accesorios",
+            variable=accessory_var,
+            command=self.toggle_accessories,
+        ).pack(anchor="w", pady=(4, 0))
+
+        self.accessory_frame = ttk.Frame(self.category_container, style="Panel.TFrame", padding=(18, 2, 0, 4))
+        for key, label in ACCESSORY_OPTIONS:
+            var = tk.BooleanVar(value=False)
+            self.accessory_vars[key] = var
+            ttk.Checkbutton(self.accessory_frame, text=label, variable=var).pack(anchor="w", pady=1)
+
         tattoo_var = tk.BooleanVar(value=False)
         self.category_vars["tatuajes"] = tattoo_var
         ttk.Checkbutton(
@@ -278,6 +308,14 @@ class PhotoCatalogApp:
         self.tattoo_location_combo.pack(anchor="w", pady=(3, 0))
 
         self.load_current_photo()
+
+    def toggle_accessories(self):
+        if self.category_vars["accesorios"].get():
+            self.accessory_frame.pack(fill="x", anchor="w")
+        else:
+            self.accessory_frame.pack_forget()
+            for var in self.accessory_vars.values():
+                var.set(False)
 
     def toggle_makeup(self):
         if self.category_vars["maquillaje"].get():
@@ -321,6 +359,7 @@ class PhotoCatalogApp:
         for var in self.makeup_vars.values():
             var.set(False)
         self.makeup_frame.pack_forget()
+        self.accessory_frame.pack_forget()
         self.tattoo_frame.pack_forget()
         self.tattoo_zone.set("")
         self.tattoo_location.set("")
@@ -341,6 +380,12 @@ class PhotoCatalogApp:
         for key, label in CATEGORIES:
             if self.category_vars[key].get():
                 targets.append((key, self.destination / key))
+        if self.category_vars["accesorios"].get():
+            selected = [key for key, var in self.accessory_vars.items() if var.get()]
+            if not selected:
+                raise ValueError("Has marcado Accesorios, pero no has elegido ningún tipo.")
+            for key in selected:
+                targets.append(("accesorios", self.destination / "accesorios" / key))
         if self.category_vars["maquillaje"].get():
             selected = [key for key, var in self.makeup_vars.items() if var.get()]
             if not selected:
