@@ -384,12 +384,7 @@ class PhotoCatalogApp:
                 self.category_window, width=event.width
             ),
         )
-        self.root.bind_all(
-            "<MouseWheel>",
-            lambda event: self.category_canvas.yview_scroll(
-                int(-event.delta / 120), "units"
-            ) if self.category_canvas.winfo_exists() else None,
-        )
+        self.root.bind_all("<MouseWheel>", self.handle_category_mousewheel)
 
         ttk.Label(
             preview_panel,
@@ -467,6 +462,25 @@ class PhotoCatalogApp:
         self.tattoo_location_combo.pack(anchor="w", pady=(3, 0))
 
         self.load_current_photo()
+
+    def handle_category_mousewheel(self, event):
+        """Desplaza el panel de categorías solo cuando la ruleta se usa allí."""
+        if not self.category_canvas.winfo_exists():
+            return None
+
+        widget = event.widget
+        while widget is not None:
+            if widget == self.category_canvas:
+                delta = int(-event.delta / 120)
+                if delta == 0 and event.delta:
+                    delta = -1 if event.delta > 0 else 1
+                self.category_canvas.yview_scroll(delta, "units")
+                return "break"
+            widget = getattr(widget, "master", None)
+
+        # En desplegables y otros controles, deja que Tk gestione la ruleta
+        # y no muevas la lista de categorías de la derecha.
+        return None
 
     def toggle_accessories(self):
         if self.category_vars["accesorios"].get():
