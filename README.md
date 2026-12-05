@@ -19,13 +19,13 @@ El ZIP contiene el ejecutable y sus archivos internos. No muevas el EXE fuera de
 - Cola de trabajo con contador.
 - Selección de categorías para cada fotografía.
 - Copia (nunca mueve ni elimina los originales) a todas las carpetas marcadas.
-- Subcategorías independientes para maquillaje.
+- Subcategorías desplegables para maquillaje y accesorios (estas últimas solo aparecen al marcar «Accesorios»).
 - Clasificación de tatuajes por zona corporal y ubicación concreta.
 - Aviso al terminar la cola y vuelta al menú principal.
 
 ## Estructura de salida
 
-En la primera apertura se crea automáticamente, junto al ejecutable, la carpeta `Repositorio de fotos` con las carpetas de las 12 categorías y sus subcarpetas de maquillaje y tatuajes. No tienes que prepararlas manualmente.
+En la primera apertura se crea automáticamente, junto al ejecutable, la carpeta `Repositorio de fotos` con las categorías de catalogación, incluidas las subcarpetas de maquillaje, accesorios y tatuajes. La categoría «Foto base» no se incluye. No tienes que prepararlas manualmente.
 
 También se puede elegir otra carpeta desde el menú principal; al seleccionarla, la aplicación prepara allí la misma estructura.
 
