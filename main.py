@@ -620,8 +620,11 @@ class PhotoCatalogApp:
 
     def choose_crop_category(self):
         choices = []
+        exact_size_categories = {
+            "pose", "fondo", "ropa", "parte_arriba", "parte_abajo", "calzado", "peinado"
+        }
         for key, label in CATEGORIES:
-            choices.append((label, key, key == "peinado"))
+            choices.append((label, key, key in exact_size_categories))
         for key, label in ACCESSORY_OPTIONS:
             choices.append((f"Accesorios / {label}", Path("accesorios") / key, False))
         for key, label in MAKEUP_OPTIONS:
@@ -801,7 +804,14 @@ class PhotoCatalogApp:
             targets = self.selected_destinations() if any(var.get() for var in self.category_vars.values()) else []
             if not targets and not self.crop_records:
                 raise ValueError("Marca una categoría de la fotografía o añade al menos un recorte.")
+            # Si se ha creado un recorte para una carpeta, guardar allí solo
+            # el recorte, no duplicar también la fotografía completa.
+            crop_target_folders = {
+                self.destination / Path(record["folder"]) for record in self.crop_records
+            }
             for _category, folder in targets:
+                if folder in crop_target_folders:
+                    continue
                 folder.mkdir(parents=True, exist_ok=True)
                 target = self.non_overwriting_path(folder, source.name)
                 shutil.copy2(source, target)
@@ -812,7 +822,7 @@ class PhotoCatalogApp:
                 if not record["exact"]:
                     box_w, box_h = x1-x0, y1-y0
                     cx, cy = (x0+x1)/2, (y0+y1)/2
-                    new_w, new_h = box_w*1.5, box_h*1.5
+                    new_w, new_h = box_w*2.0, box_h*2.0
                     x0, y0 = int(cx-new_w/2), int(cy-new_h/2)
                     x1, y1 = int(cx+new_w/2), int(cy+new_h/2)
                     x0, y0 = max(0,x0), max(0,y0)
