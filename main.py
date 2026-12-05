@@ -339,7 +339,8 @@ class PhotoCatalogApp:
         self.preview_canvas.bind("<ButtonPress-1>", self.start_preview_drag)
         self.preview_canvas.bind("<B1-Motion>", self.drag_preview)
         self.preview_canvas.bind("<ButtonRelease-1>", self.finish_preview_drag)
-        ttk.Button(preview_panel, text="Marcar recorte", command=self.toggle_crop_mode).pack(anchor="center", pady=(6, 0))
+        self.crop_mode_button = ttk.Button(preview_panel, text="Marcar recorte", command=self.toggle_crop_mode)
+        self.crop_mode_button.pack(anchor="center", pady=(6, 0))
         ttk.Label(
             preview_panel,
             text="Rueda: zoom · Mantén pulsado el botón izquierdo y arrastra para mover la foto",
@@ -546,11 +547,57 @@ class PhotoCatalogApp:
     def toggle_crop_mode(self):
         self.preview_crop_mode = not self.preview_crop_mode
         self.preview_canvas.configure(cursor="crosshair" if self.preview_crop_mode else "fleur")
+        self.crop_mode_button.configure(text="Terminar recorte" if self.preview_crop_mode else "Marcar recorte")
         self.preview_drag_start = None
         self.preview_crop_start = None
         if not self.preview_crop_mode and self.preview_crop_rect is not None:
             self.preview_canvas.delete(self.preview_crop_rect)
             self.preview_crop_rect = None
+
+    def stop_crop_mode(self):
+        """Sale del modo de dibujar para permitir zoom y desplazamiento."""
+        self.preview_crop_mode = False
+        self.preview_crop_start = None
+        self.preview_drag_start = None
+        self.preview_canvas.configure(cursor="fleur")
+        self.crop_mode_button.configure(text="Marcar recorte")
+        if self.preview_crop_rect is not None:
+            self.preview_canvas.delete(self.preview_crop_rect)
+            self.preview_crop_rect = None
+
+    def apply_crop_category_selection(self, relative_folder):
+        """Marca en el panel la categoría que acaba de asignarse al recorte."""
+        parts = Path(relative_folder).parts
+        if not parts:
+            return
+        category = parts[0]
+        if category in self.category_vars and category not in ("accesorios", "maquillaje", "tatuajes"):
+            self.category_vars[category].set(True)
+        elif category == "accesorios" and len(parts) >= 2:
+            self.category_vars["accesorios"].set(True)
+            self.accessory_vars[parts[1]].set(True)
+            self.accessory_frame.pack(fill="x", anchor="w")
+        elif category == "maquillaje" and len(parts) >= 2:
+            self.category_vars["maquillaje"].set(True)
+            self.makeup_vars[parts[1]].set(True)
+            if parts[1] == "facial_completo":
+                for key in ("rostro", "ojos", "labios"):
+                    self.makeup_vars[key].set(False)
+            else:
+                self.makeup_vars["facial_completo"].set(False)
+            self.makeup_frame.pack(fill="x", anchor="w")
+        elif category == "tatuajes" and len(parts) >= 3:
+            self.category_vars["tatuajes"].set(True)
+            selected_zone = next((zone for zone in TATTOO_ZONES if safe_name(zone) == parts[1]), None)
+            selected_location = next(
+                (location for location in TATTOO_ZONES.get(selected_zone, []) if safe_name(location) == parts[2]),
+                None,
+            )
+            if selected_zone and selected_location:
+                self.tattoo_zone.set(selected_zone)
+                self.tattoo_location_combo.configure(values=TATTOO_ZONES[selected_zone])
+                self.tattoo_location.set(selected_location)
+                self.tattoo_frame.pack(fill="x", anchor="w")
 
     def start_preview_drag(self, event):
         if self.preview_crop_mode:
@@ -595,10 +642,14 @@ class PhotoCatalogApp:
         if choice is None:
             return
         label, relative_folder, exact = choice
-        self.crop_records.append({"box": box, "label": label, "folder": relative_folder, "exact": exact})
+        self.crop_records.append({"box": box, "label": label, "folder": str(relative_folder), "exact": exact})
         self.crop_list_label.configure(text=f"Recortes: {len(self.crop_records)}")
-        # Mantener el modo de recorte activo para que se puedan marcar
-        # varios detalles seguidos; cada rectángulo se retira al asignarlo.
+        self.apply_crop_category_selection(relative_folder)
+        # Tras asignar la categoría, salir del dibujo: así la persona puede
+        # volver a hacer zoom o arrastrar la foto antes de marcar otro recorte.
+        self.stop_crop_mode()
+        if hasattr(self, "status_label") and self.status_label.winfo_exists():
+            self.status_label.configure(text=f"Recorte añadido: {label}. Puedes mover o acercar la foto.")
 
     def canvas_box_to_original(self, x0, y0, x1, y1):
         canvas = self.preview_canvas
