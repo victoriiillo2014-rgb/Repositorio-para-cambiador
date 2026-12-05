@@ -462,6 +462,8 @@ class PhotoCatalogApp:
             var.set(False)
         for var in self.makeup_vars.values():
             var.set(False)
+        for var in self.accessory_vars.values():
+            var.set(False)
         self.makeup_frame.pack_forget()
         self.accessory_frame.pack_forget()
         self.tattoo_frame.pack_forget()
