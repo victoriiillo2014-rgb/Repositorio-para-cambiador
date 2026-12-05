@@ -20,7 +20,12 @@ El ZIP contiene el ejecutable y sus archivos internos. No muevas el EXE fuera de
 - Detección de fotografías ya procesadas mediante huella SHA-256, incluso si se cambia el nombre del archivo.
 - Panel de categorías desplazable para acceder a todas las opciones sin que los desplegables se solapen.
 - Selección de categorías para cada fotografía.
-- Copia (nunca mueve ni elimina los originales) a todas las carpetas marcadas.
+- Dibujar recortes sobre la foto con zoom y desplazamiento; las coordenadas se calculan sobre la imagen original, no sobre el zoom.
+- Cada recorte se asigna a una categoría o subcategoría y se guarda como archivo independiente, sin copiar la foto completa a esa carpeta.
+- Los recortes incluyen un 50 % más de anchura y altura alrededor del área marcada, centrada; «Peinado» conserva el recuadro exacto. Los bordes de la foto limitan el recorte.
+- Botón «Deshacer último recorte» para retirar recortes uno a uno hasta volver a la foto sin recortes.
+- Si detecta fotos ya procesadas, pregunta si quieres volver a catalogarlas.
+- Copia (nunca mueve ni elimina los originales) las categorías generales marcadas.
 - Registro interno de huellas de fotos catalogadas o descartadas para no volver a mostrarlas.
 - Subcategorías desplegables para maquillaje y accesorios (estas últimas solo aparecen al marcar «Accesorios»).
 - Clasificación de tatuajes por zona corporal y ubicación concreta.
