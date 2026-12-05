@@ -25,9 +25,9 @@ El ZIP contiene el ejecutable y sus archivos internos. No muevas el EXE fuera de
 
 ## Estructura de salida
 
-Se crean las carpetas de las categorías solo cuando hacen falta. En maquillaje y tatuajes se crean además las subcarpetas correspondientes.
+En la primera apertura se crea automáticamente, junto al ejecutable, la carpeta `Repositorio de fotos` con las carpetas de las 12 categorías y sus subcarpetas de maquillaje y tatuajes. No tienes que prepararlas manualmente.
 
-La carpeta de salida predeterminada será `Fotos_Cambiador`, junto a la aplicación. También se puede elegir otra carpeta desde el menú principal.
+También se puede elegir otra carpeta desde el menú principal; al seleccionarla, la aplicación prepara allí la misma estructura.
 
 La aplicación no modifica las fotografías originales. Si ya existe un archivo con el mismo nombre, genera un nombre alternativo para no sobrescribirlo.
 
