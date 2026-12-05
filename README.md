@@ -16,9 +16,11 @@ El ZIP contiene el ejecutable y sus archivos internos. No muevas el EXE fuera de
 ## Funcionamiento
 
 - Selección múltiple de fotografías.
-- Cola de trabajo con contador.
+- Cola de trabajo con contador y botón «Descartar foto».
+- Detección de fotografías ya procesadas mediante huella SHA-256, incluso si se cambia el nombre del archivo.
 - Selección de categorías para cada fotografía.
 - Copia (nunca mueve ni elimina los originales) a todas las carpetas marcadas.
+- Registro interno de huellas de fotos catalogadas o descartadas para no volver a mostrarlas.
 - Subcategorías desplegables para maquillaje y accesorios (estas últimas solo aparecen al marcar «Accesorios»).
 - Clasificación de tatuajes por zona corporal y ubicación concreta.
 - Aviso al terminar la cola y vuelta al menú principal.
