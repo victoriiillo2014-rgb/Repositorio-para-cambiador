@@ -688,20 +688,38 @@ class PhotoCatalogApp:
 
     def choose_crop_category(self):
         choices = []
+        # No ofrecer una carpeta que ya tenga un recorte en esta fotografía.
+        # Las subcategorías se filtran de forma independiente.
+        already_cropped = {str(Path(record["folder"])) for record in self.crop_records}
         exact_size_categories = {
             "pose", "fondo", "ropa", "parte_arriba", "parte_abajo", "peinado"
         }
         for key, label in CATEGORIES:
-            choices.append((label, key, key in exact_size_categories))
+            if key not in already_cropped:
+                choices.append((label, key, key in exact_size_categories))
         for key, label in ACCESSORY_OPTIONS:
-            choices.append((f"Accesorios / {label}", Path("accesorios") / key, False))
+            folder = Path("accesorios") / key
+            if str(folder) not in already_cropped:
+                choices.append((f"Accesorios / {label}", folder, False))
         for key, label in MAKEUP_OPTIONS:
-            choices.append((f"Maquillaje / {label}", Path("maquillaje") / key, False))
+            folder = Path("maquillaje") / key
+            if str(folder) not in already_cropped:
+                choices.append((f"Maquillaje / {label}", folder, False))
         for zone, locations in TATTOO_ZONES.items():
             for location in locations:
-                choices.append((f"Tatuajes / {zone} / {location}", Path("tatuajes") / safe_name(zone) / safe_name(location), False))
+                folder = Path("tatuajes") / safe_name(zone) / safe_name(location)
+                if str(folder) not in already_cropped:
+                    choices.append((f"Tatuajes / {zone} / {location}", folder, False))
 
-        dialog = tk.Toplevel(self.root)
+        if not choices:
+            messagebox.showinfo(
+                "Categorías completadas",
+                "Ya has añadido un recorte a todas las categorías disponibles para esta fotografía.",
+                parent=self.root,
+            )
+            return None
+
+        dialog = tk.Toplevel(self.root);
         dialog.title("Categoría del recorte")
         dialog.transient(self.root)
         dialog.grab_set()
