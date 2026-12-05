@@ -417,9 +417,9 @@ class PhotoCatalogApp:
         if self.category_vars["accesorios"].get():
             self.accessory_frame.pack(fill="x", anchor="w")
         else:
+            # Ocultar el desplegable sin borrar las subcategorías elegidas.
+            # Así, al volver a marcar Accesorios, se conserva la selección.
             self.accessory_frame.pack_forget()
-            for var in self.accessory_vars.values():
-                var.set(False)
 
     def toggle_makeup(self):
         if self.category_vars["maquillaje"].get():
