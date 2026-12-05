@@ -2,7 +2,18 @@
 
 Aplicación de escritorio para Windows que permite importar varias fotografías y catalogarlas una por una en carpetas por categoría.
 
-## Primer prototipo
+## Descargar y ejecutar
+
+No necesitas instalar Python.
+
+1. Abre la sección **Releases** de este repositorio: https://github.com/victoriiillo2014-rgb/Repositorio-para-cambiador/releases
+2. Descarga `Catalogador-Windows.zip`.
+3. Descomprime el ZIP completo en una carpeta.
+4. Abre la carpeta `Catalogador` y ejecuta `Catalogador.exe`.
+
+El ZIP contiene el ejecutable y sus archivos internos. No muevas el EXE fuera de esa carpeta.
+
+## Funcionamiento
 
 - Selección múltiple de fotografías.
 - Cola de trabajo con contador.
@@ -12,22 +23,14 @@ Aplicación de escritorio para Windows que permite importar varias fotografías 
 - Clasificación de tatuajes por zona corporal y ubicación concreta.
 - Aviso al terminar la cola y vuelta al menú principal.
 
-## Ejecutar en Windows
-
-1. Instala Python 3.10 o posterior desde https://www.python.org/downloads/ y activa la opción **Add Python to PATH**.
-2. Ejecuta `INSTALAR_Y_ABRIR.bat`.
-3. Pulsa **Elegir fotografías** y selecciona las imágenes.
-4. Clasifica cada imagen y pulsa **Catalogar y siguiente**.
-
-La carpeta de salida predeterminada será `Fotos_Cambiador`, junto a la aplicación. También se puede elegir otra carpeta desde el menú principal.
-
 ## Estructura de salida
 
 Se crean las carpetas de las categorías solo cuando hacen falta. En maquillaje y tatuajes se crean además las subcarpetas correspondientes.
 
+La carpeta de salida predeterminada será `Fotos_Cambiador`, junto a la aplicación. También se puede elegir otra carpeta desde el menú principal.
+
 La aplicación no modifica las fotografías originales. Si ya existe un archivo con el mismo nombre, genera un nombre alternativo para no sobrescribirlo.
 
-## Dependencias
+## Compilación
 
-- Python 3.10+
-- Pillow (se instala automáticamente con el archivo BAT)
+GitHub Actions compila la aplicación en Windows y publica el ZIP automáticamente al actualizar la rama `main`. El código fuente y las dependencias de compilación se quedan en GitHub; en el ordenador solo hace falta descomprimir y ejecutar.
