@@ -1,3 +1,5 @@
+import hashlib
+import json
 import os
 import shutil
 import sys
@@ -69,6 +71,8 @@ class PhotoCatalogApp:
         self.files = []
         self.index = 0
         app_folder = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+        self.registry_path = app_folder / ".catalogador_registro.json"
+        self.processed_hashes = self.load_registry()
         self.destination = app_folder / "Repositorio de fotos"
         self.create_catalog_structure()
         self.preview_image = None
@@ -82,6 +86,37 @@ class PhotoCatalogApp:
         self.configure_style()
         self.show_home()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+
+    def load_registry(self):
+        """Carga las huellas SHA-256 de las fotografías ya procesadas."""
+        try:
+            data = json.loads(self.registry_path.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return {str(value) for value in data}
+        except (OSError, json.JSONDecodeError):
+            pass
+        return set()
+
+    def save_registry(self):
+        """Guarda únicamente huellas, nunca imágenes ni rutas originales."""
+        temporary = self.registry_path.with_suffix(".tmp")
+        temporary.write_text(
+            json.dumps(sorted(self.processed_hashes), ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        temporary.replace(self.registry_path)
+
+    @staticmethod
+    def photo_hash(path):
+        digest = hashlib.sha256()
+        with path.open("rb") as photo:
+            for chunk in iter(lambda: photo.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    def mark_processed(self, path):
+        self.processed_hashes.add(self.photo_hash(path))
+        self.save_registry()
 
     def create_catalog_structure(self):
         """Prepara todas las carpetas del catálogo desde la primera apertura."""
@@ -188,7 +223,39 @@ class PhotoCatalogApp:
         if not valid:
             messagebox.showwarning("Sin fotografías", "No se han encontrado archivos válidos.")
             return
-        self.files = valid
+
+        pending = []
+        seen_in_selection = set()
+        duplicates = 0
+        unreadable = 0
+        for path in valid:
+            try:
+                fingerprint = self.photo_hash(path)
+            except OSError:
+                unreadable += 1
+                continue
+            if fingerprint in self.processed_hashes or fingerprint in seen_in_selection:
+                duplicates += 1
+                continue
+            seen_in_selection.add(fingerprint)
+            pending.append(path)
+
+        if duplicates or unreadable:
+            message = []
+            if duplicates:
+                message.append(f"{duplicates} repetida(s) u omitida(s) porque ya se habían procesado")
+            if unreadable:
+                message.append(f"{unreadable} archivo(s) que no se pudieron leer")
+            messagebox.showinfo("Revisión de fotografías", "\n".join(message))
+
+        if not pending:
+            messagebox.showinfo(
+                "Sin fotografías nuevas",
+                "Todas las fotografías seleccionadas ya estaban procesadas o no se pudieron leer.",
+            )
+            return
+
+        self.files = pending
         self.index = 0
         self.show_catalog()
 
@@ -212,6 +279,7 @@ class PhotoCatalogApp:
         buttons = ttk.Frame(outer)
         buttons.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(buttons, text="Cancelar cola", command=self.cancel_queue).pack(side="left")
+        ttk.Button(buttons, text="Descartar foto", command=self.discard_current).pack(side="right", padx=(0, 8))
         ttk.Button(
             buttons,
             text="Catalogar y siguiente",
@@ -415,20 +483,7 @@ class PhotoCatalogApp:
                 return candidate
             counter += 1
 
-    def catalog_current(self):
-        source = self.files[self.index]
-        try:
-            targets = self.selected_destinations()
-            copied = []
-            for _category, folder in targets:
-                folder.mkdir(parents=True, exist_ok=True)
-                target = self.non_overwriting_path(folder, source.name)
-                shutil.copy2(source, target)
-                copied.append(target)
-        except (ValueError, OSError, shutil.Error) as exc:
-            messagebox.showerror("No se ha podido catalogar", str(exc))
-            return
-
+    def advance_queue(self):
         self.index += 1
         if self.index >= len(self.files):
             self.files = []
@@ -440,6 +495,30 @@ class PhotoCatalogApp:
             self.show_home()
         else:
             self.load_current_photo()
+
+    def discard_current(self):
+        source = self.files[self.index]
+        try:
+            self.mark_processed(source)
+        except OSError as exc:
+            messagebox.showerror("No se pudo guardar el registro", str(exc))
+            return
+        self.advance_queue()
+
+    def catalog_current(self):
+        source = self.files[self.index]
+        try:
+            targets = self.selected_destinations()
+            for _category, folder in targets:
+                folder.mkdir(parents=True, exist_ok=True)
+                target = self.non_overwriting_path(folder, source.name)
+                shutil.copy2(source, target)
+            self.mark_processed(source)
+        except (ValueError, OSError, shutil.Error) as exc:
+            messagebox.showerror("No se ha podido catalogar", str(exc))
+            return
+
+        self.advance_queue()
 
     def cancel_queue(self):
         if messagebox.askyesno("Cancelar cola", "¿Quieres abandonar las fotografías que quedan pendientes?"):
