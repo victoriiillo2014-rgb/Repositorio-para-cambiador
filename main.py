@@ -328,10 +328,27 @@ class PhotoCatalogApp:
             preview_panel, text="", background="#ffffff", foreground="#667085", wraplength=440
         )
         self.filename_label.pack(anchor="w", pady=(5, 10))
+        # Franja compacta inferior: las instrucciones quedan junto al botón
+        # y dejan más altura disponible para visualizar la fotografía.
+        preview_footer = ttk.Frame(preview_panel, style="Panel.TFrame")
+        preview_footer.pack(side="bottom", fill="x", pady=(8, 0))
+        self.crop_mode_button = ttk.Button(
+            preview_footer, text="Marcar recorte", command=self.toggle_crop_mode
+        )
+        self.crop_mode_button.pack(side="left")
+        ttk.Label(
+            preview_footer,
+            text="Ruleta: zoom · Arrastra: mover · Marca recorte para seleccionar un detalle",
+            background="#ffffff",
+            foreground="#667085",
+            wraplength=650,
+            justify="right",
+        ).pack(side="right", fill="x", expand=True, padx=(12, 0))
+
         self.preview_canvas = tk.Canvas(
             preview_panel, background="#eef1f5", highlightthickness=0, cursor="fleur"
         )
-        self.preview_canvas.pack(fill="both", expand=True)
+        self.preview_canvas.pack(fill="both", expand=True, pady=(0, 2))
         self.preview_canvas.bind("<Configure>", self.render_preview)
         self.preview_canvas.bind("<MouseWheel>", self.zoom_preview)
         self.preview_canvas.bind("<Button-4>", lambda event: self.zoom_preview_step(1, event.x, event.y))
@@ -339,15 +356,6 @@ class PhotoCatalogApp:
         self.preview_canvas.bind("<ButtonPress-1>", self.start_preview_drag)
         self.preview_canvas.bind("<B1-Motion>", self.drag_preview)
         self.preview_canvas.bind("<ButtonRelease-1>", self.finish_preview_drag)
-        self.crop_mode_button = ttk.Button(preview_panel, text="Marcar recorte", command=self.toggle_crop_mode)
-        self.crop_mode_button.pack(anchor="center", pady=(6, 0))
-        ttk.Label(
-            preview_panel,
-            text="Rueda: zoom · Mantén pulsado el botón izquierdo y arrastra para mover la foto",
-            background="#ffffff",
-            foreground="#667085",
-            wraplength=560,
-        ).pack(anchor="center", pady=(6, 0))
 
         categories_panel = ttk.Frame(body, style="Panel.TFrame", padding=14)
         categories_panel.pack(side="right", fill="y")
@@ -386,11 +394,6 @@ class PhotoCatalogApp:
         )
         self.root.bind_all("<MouseWheel>", self.handle_category_mousewheel)
 
-        ttk.Label(
-            preview_panel,
-            text="Activa ‘Marcar recorte’, dibuja un rectángulo y elige su categoría. Puedes deshacer recortes.",
-            background="#ffffff", foreground="#667085", wraplength=560,
-        ).pack(anchor="center", pady=(4, 0))
 
         self.crop_list_label = ttk.Label(categories_panel, text="Recortes: 0", background="#ffffff", foreground="#667085")
         self.crop_list_label.pack(anchor="w", pady=(0, 6))
