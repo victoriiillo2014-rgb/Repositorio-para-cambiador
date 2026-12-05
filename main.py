@@ -1,0 +1,387 @@
+import os
+import shutil
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+from pathlib import Path
+
+from PIL import Image, ImageOps, ImageTk
+
+
+APP_TITLE = "Catalogador de fotografías"
+IMAGE_TYPES = (
+    ("Imágenes", "*.jpg *.jpeg *.png *.webp *.bmp *.gif *.tif *.tiff"),
+    ("Todos los archivos", "*.*"),
+)
+
+CATEGORIES = [
+    ("base", "Foto base"),
+    ("peinado", "Peinado"),
+    ("unas_manos", "Uñas de manos"),
+    ("unas_pies", "Uñas de pies"),
+    ("ropa", "Ropa general"),
+    ("parte_arriba", "Parte de arriba"),
+    ("parte_abajo", "Parte de abajo"),
+    ("fondo", "Fondo"),
+    ("pose", "Pose"),
+    ("calzado", "Calzado"),
+]
+
+MAKEUP_OPTIONS = [
+    ("facial_completo", "Facial completo"),
+    ("rostro", "Rostro"),
+    ("ojos", "Ojos"),
+    ("labios", "Labios"),
+]
+
+TATTOO_ZONES = {
+    "Cabeza": ["Cabeza / cuero cabelludo", "Cara", "Oreja"],
+    "Tronco": ["Cuello", "Pecho", "Costillas / lateral", "Espalda", "Abdomen", "Cintura", "Cadera", "Glúteo"],
+    "Brazos y manos": ["Hombro", "Brazo superior", "Codo", "Antebrazo", "Muñeca", "Manos", "Dedos de la mano"],
+    "Piernas y pies": ["Muslo", "Rodilla", "Pantorrilla", "Tobillo", "Pies", "Dedos de los pies"],
+    "Otra zona": ["Otra ubicación"],
+}
+
+
+def safe_name(value):
+    cleaned = "".join(ch.lower() if ch.isalnum() else "_" for ch in value.strip())
+    while "__" in cleaned:
+        cleaned = cleaned.replace("__", "_")
+    return cleaned.strip("_") or "sin_especificar"
+
+
+class PhotoCatalogApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title(APP_TITLE)
+        self.root.geometry("1040x740")
+        self.root.minsize(850, 620)
+
+        self.files = []
+        self.index = 0
+        self.destination = Path(__file__).resolve().parent / "Fotos_Cambiador"
+        self.preview_image = None
+        self.category_vars = {}
+        self.makeup_vars = {}
+        self.makeup_frame = None
+        self.tattoo_frame = None
+
+        self.configure_style()
+        self.show_home()
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+
+    def configure_style(self):
+        self.root.configure(bg="#f3f5f8")
+        style = ttk.Style()
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure("TFrame", background="#f3f5f8")
+        style.configure("Panel.TFrame", background="#ffffff")
+        style.configure("TLabel", background="#f3f5f8", foreground="#202938", font=("Segoe UI", 10))
+        style.configure("Title.TLabel", font=("Segoe UI", 22, "bold"), foreground="#172033")
+        style.configure("Subtitle.TLabel", font=("Segoe UI", 10), foreground="#667085")
+        style.configure("PanelTitle.TLabel", background="#ffffff", font=("Segoe UI", 12, "bold"))
+        style.configure("TCheckbutton", background="#ffffff", font=("Segoe UI", 10))
+        style.configure("TButton", font=("Segoe UI", 10), padding=(12, 8))
+        style.configure("Primary.TButton", font=("Segoe UI", 10, "bold"), padding=(16, 10))
+        style.configure("TCombobox", padding=5)
+
+    def clear(self):
+        for child in self.root.winfo_children():
+            child.destroy()
+
+    def show_home(self):
+        self.clear()
+        outer = ttk.Frame(self.root, padding=34)
+        outer.pack(fill="both", expand=True)
+
+        ttk.Label(outer, text="Catalogador de fotografías", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(
+            outer,
+            text="Importa varias imágenes y clasifícalas una a una en sus carpetas.",
+            style="Subtitle.TLabel",
+        ).pack(anchor="w", pady=(5, 24))
+
+        panel = ttk.Frame(outer, style="Panel.TFrame", padding=28)
+        panel.pack(fill="x", pady=(0, 18))
+        ttk.Label(panel, text="1. Elige las fotografías", style="PanelTitle.TLabel").pack(anchor="w")
+        ttk.Label(
+            panel,
+            text="Puedes seleccionar muchas imágenes de una sola vez. Después las revisarás individualmente.",
+            background="#ffffff",
+            foreground="#667085",
+            wraplength=780,
+        ).pack(anchor="w", pady=(7, 16))
+        ttk.Button(panel, text="Elegir fotografías", style="Primary.TButton", command=self.choose_photos).pack(anchor="w")
+
+        dest_panel = ttk.Frame(outer, style="Panel.TFrame", padding=28)
+        dest_panel.pack(fill="x")
+        ttk.Label(dest_panel, text="2. Carpeta donde guardar las copias", style="PanelTitle.TLabel").pack(anchor="w")
+        self.destination_label = ttk.Label(
+            dest_panel,
+            text=str(self.destination),
+            background="#ffffff",
+            foreground="#475467",
+            wraplength=800,
+        )
+        self.destination_label.pack(anchor="w", pady=(8, 12))
+        ttk.Button(dest_panel, text="Elegir carpeta de destino", command=self.choose_destination).pack(anchor="w")
+
+        ttk.Label(
+            outer,
+            text="Tus originales siempre se conservan. La aplicación trabaja haciendo copias.",
+            style="Subtitle.TLabel",
+        ).pack(anchor="w", pady=(22, 0))
+
+    def choose_destination(self):
+        selected = filedialog.askdirectory(title="Elige la carpeta donde crear el catálogo")
+        if selected:
+            self.destination = Path(selected)
+            if hasattr(self, "destination_label") and self.destination_label.winfo_exists():
+                self.destination_label.configure(text=str(self.destination))
+
+    def choose_photos(self):
+        selected = filedialog.askopenfilenames(title="Selecciona las fotografías", filetypes=IMAGE_TYPES)
+        if not selected:
+            return
+        valid = [Path(p) for p in selected if Path(p).is_file()]
+        if not valid:
+            messagebox.showwarning("Sin fotografías", "No se han encontrado archivos válidos.")
+            return
+        self.files = valid
+        self.index = 0
+        self.show_catalog()
+
+    def show_catalog(self):
+        self.clear()
+        self.category_vars = {}
+        self.makeup_vars = {}
+
+        outer = ttk.Frame(self.root, padding=18)
+        outer.pack(fill="both", expand=True)
+
+        top = ttk.Frame(outer)
+        top.pack(fill="x", pady=(0, 12))
+        ttk.Label(top, text="Catalogar fotografías", style="Title.TLabel").pack(side="left")
+        self.progress_label = ttk.Label(top, text="", style="Subtitle.TLabel")
+        self.progress_label.pack(side="right", padx=4)
+
+        body = ttk.Frame(outer)
+        body.pack(fill="both", expand=True)
+
+        preview_panel = ttk.Frame(body, style="Panel.TFrame", padding=14)
+        preview_panel.pack(side="left", fill="both", expand=True, padx=(0, 12))
+        ttk.Label(preview_panel, text="Fotografía actual", style="PanelTitle.TLabel").pack(anchor="w")
+        self.filename_label = ttk.Label(
+            preview_panel, text="", background="#ffffff", foreground="#667085", wraplength=440
+        )
+        self.filename_label.pack(anchor="w", pady=(5, 10))
+        self.preview_label = ttk.Label(preview_panel, text="Vista previa", background="#eef1f5", anchor="center")
+        self.preview_label.pack(fill="both", expand=True)
+
+        categories_panel = ttk.Frame(body, style="Panel.TFrame", padding=14)
+        categories_panel.pack(side="right", fill="y")
+        ttk.Label(categories_panel, text="¿A qué categorías pertenece?", style="PanelTitle.TLabel").pack(anchor="w", pady=(0, 8))
+
+        self.category_container = ttk.Frame(categories_panel, style="Panel.TFrame")
+        self.category_container.pack(fill="both", expand=True)
+
+        for key, label in CATEGORIES:
+            var = tk.BooleanVar(value=False)
+            self.category_vars[key] = var
+            ttk.Checkbutton(self.category_container, text=label, variable=var).pack(anchor="w", pady=2)
+
+        makeup_var = tk.BooleanVar(value=False)
+        self.category_vars["maquillaje"] = makeup_var
+        ttk.Checkbutton(
+            self.category_container,
+            text="Maquillaje",
+            variable=makeup_var,
+            command=self.toggle_makeup,
+        ).pack(anchor="w", pady=(2, 0))
+
+        self.makeup_frame = ttk.Frame(self.category_container, style="Panel.TFrame", padding=(18, 2, 0, 4))
+        ttk.Label(self.makeup_frame, text="Tipo de maquillaje", background="#ffffff", foreground="#667085").pack(anchor="w")
+        for key, label in MAKEUP_OPTIONS:
+            var = tk.BooleanVar(value=False)
+            self.makeup_vars[key] = var
+            ttk.Checkbutton(
+                self.makeup_frame,
+                text=label,
+                variable=var,
+                command=lambda selected=key: self.makeup_changed(selected),
+            ).pack(anchor="w", pady=1)
+
+        tattoo_var = tk.BooleanVar(value=False)
+        self.category_vars["tatuajes"] = tattoo_var
+        ttk.Checkbutton(
+            self.category_container,
+            text="Tatuajes",
+            variable=tattoo_var,
+            command=self.toggle_tattoo,
+        ).pack(anchor="w", pady=(4, 0))
+
+        self.tattoo_frame = ttk.Frame(self.category_container, style="Panel.TFrame", padding=(18, 4, 0, 4))
+        ttk.Label(self.tattoo_frame, text="Zona corporal", background="#ffffff", foreground="#667085").pack(anchor="w")
+        self.tattoo_zone = tk.StringVar()
+        self.tattoo_zone_combo = ttk.Combobox(
+            self.tattoo_frame, textvariable=self.tattoo_zone, values=list(TATTOO_ZONES), state="readonly", width=22
+        )
+        self.tattoo_zone_combo.pack(anchor="w", pady=(3, 7))
+        self.tattoo_zone_combo.bind("<<ComboboxSelected>>", self.update_tattoo_locations)
+        ttk.Label(self.tattoo_frame, text="Lugar concreto", background="#ffffff", foreground="#667085").pack(anchor="w")
+        self.tattoo_location = tk.StringVar()
+        self.tattoo_location_combo = ttk.Combobox(
+            self.tattoo_frame, textvariable=self.tattoo_location, values=[], state="readonly", width=22
+        )
+        self.tattoo_location_combo.pack(anchor="w", pady=(3, 0))
+
+        self.status_label = ttk.Label(outer, text="", style="Subtitle.TLabel")
+        self.status_label.pack(anchor="w", pady=(10, 4))
+
+        buttons = ttk.Frame(outer)
+        buttons.pack(fill="x", pady=(8, 0))
+        ttk.Button(buttons, text="Cancelar cola", command=self.cancel_queue).pack(side="left")
+        ttk.Button(buttons, text="Catalogar y siguiente", style="Primary.TButton", command=self.catalog_current).pack(side="right")
+
+        self.load_current_photo()
+
+    def toggle_makeup(self):
+        if self.category_vars["maquillaje"].get():
+            self.makeup_frame.pack(fill="x", anchor="w")
+        else:
+            self.makeup_frame.pack_forget()
+            for var in self.makeup_vars.values():
+                var.set(False)
+
+    def makeup_changed(self, selected):
+        if selected == "facial_completo" and self.makeup_vars[selected].get():
+            for key in ("rostro", "ojos", "labios"):
+                self.makeup_vars[key].set(False)
+        elif selected in ("rostro", "ojos", "labios") and self.makeup_vars[selected].get():
+            self.makeup_vars["facial_completo"].set(False)
+
+    def toggle_tattoo(self):
+        if self.category_vars["tatuajes"].get():
+            self.tattoo_frame.pack(fill="x", anchor="w")
+        else:
+            self.tattoo_frame.pack_forget()
+            self.tattoo_zone.set("")
+            self.tattoo_location.set("")
+            self.tattoo_location_combo.configure(values=[])
+
+    def update_tattoo_locations(self, _event=None):
+        zone = self.tattoo_zone.get()
+        locations = TATTOO_ZONES.get(zone, [])
+        self.tattoo_location_combo.configure(values=locations)
+        self.tattoo_location.set("")
+
+    def load_current_photo(self):
+        if not self.files or self.index >= len(self.files):
+            return
+        path = self.files[self.index]
+        self.progress_label.configure(text=f"Fotografía {self.index + 1} de {len(self.files)}")
+        self.filename_label.configure(text=path.name)
+        self.status_label.configure(text=f"Pendientes: {len(self.files) - self.index}")
+        for var in self.category_vars.values():
+            var.set(False)
+        for var in self.makeup_vars.values():
+            var.set(False)
+        self.makeup_frame.pack_forget()
+        self.tattoo_frame.pack_forget()
+        self.tattoo_zone.set("")
+        self.tattoo_location.set("")
+        self.tattoo_location_combo.configure(values=[])
+
+        try:
+            with Image.open(path) as source:
+                image = ImageOps.exif_transpose(source).convert("RGB")
+                image.thumbnail((620, 520))
+                self.preview_image = ImageTk.PhotoImage(image)
+            self.preview_label.configure(image=self.preview_image, text="")
+        except Exception as exc:
+            self.preview_image = None
+            self.preview_label.configure(image="", text=f"No se puede mostrar la vista previa.\n{exc}")
+
+    def selected_destinations(self):
+        targets = []
+        for key, label in CATEGORIES:
+            if self.category_vars[key].get():
+                targets.append((key, self.destination / key))
+        if self.category_vars["maquillaje"].get():
+            selected = [key for key, var in self.makeup_vars.items() if var.get()]
+            if not selected:
+                raise ValueError("Has marcado Maquillaje, pero no has elegido su tipo.")
+            for key in selected:
+                targets.append(("maquillaje", self.destination / "maquillaje" / key))
+        if self.category_vars["tatuajes"].get():
+            zone = self.tattoo_zone.get()
+            location = self.tattoo_location.get()
+            if not zone or not location:
+                raise ValueError("Para catalogar Tatuajes, elige la zona corporal y el lugar concreto.")
+            targets.append(("tatuajes", self.destination / "tatuajes" / safe_name(zone) / safe_name(location)))
+        if not targets:
+            raise ValueError("Marca al menos una categoría para esta fotografía.")
+        return targets
+
+    @staticmethod
+    def non_overwriting_path(folder, filename):
+        target = folder / filename
+        if not target.exists():
+            return target
+        stem, suffix = target.stem, target.suffix
+        counter = 2
+        while True:
+            candidate = folder / f"{stem}_{counter}{suffix}"
+            if not candidate.exists():
+                return candidate
+            counter += 1
+
+    def catalog_current(self):
+        source = self.files[self.index]
+        try:
+            targets = self.selected_destinations()
+            copied = []
+            for _category, folder in targets:
+                folder.mkdir(parents=True, exist_ok=True)
+                target = self.non_overwriting_path(folder, source.name)
+                shutil.copy2(source, target)
+                copied.append(target)
+        except (ValueError, OSError, shutil.Error) as exc:
+            messagebox.showerror("No se ha podido catalogar", str(exc))
+            return
+
+        self.index += 1
+        if self.index >= len(self.files):
+            self.files = []
+            self.index = 0
+            messagebox.showinfo(
+                "Cola terminada",
+                "No hay más pendientes.\n\nVuelve a importar más fotografías cuando quieras.",
+            )
+            self.show_home()
+        else:
+            self.load_current_photo()
+
+    def cancel_queue(self):
+        if messagebox.askyesno("Cancelar cola", "¿Quieres abandonar las fotografías que quedan pendientes?"):
+            self.files = []
+            self.index = 0
+            self.show_home()
+
+    def on_close(self):
+        if self.files and self.index < len(self.files):
+            if not messagebox.askyesno("Salir", "Hay fotografías pendientes. ¿Quieres cerrar la aplicación?"):
+                return
+        self.root.destroy()
+
+
+def main():
+    root = tk.Tk()
+    PhotoCatalogApp(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
