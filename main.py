@@ -192,6 +192,21 @@ class PhotoCatalogApp:
         self.progress_label = ttk.Label(top, text="", style="Subtitle.TLabel")
         self.progress_label.pack(side="right", padx=4)
 
+        # Anclar las acciones abajo antes de crear el contenido central:
+        # así el botón principal permanece visible incluso con escalado de Windows.
+        buttons = ttk.Frame(outer)
+        buttons.pack(side="bottom", fill="x", pady=(8, 0))
+        ttk.Button(buttons, text="Cancelar cola", command=self.cancel_queue).pack(side="left")
+        ttk.Button(
+            buttons,
+            text="Catalogar y siguiente",
+            style="Primary.TButton",
+            command=self.catalog_current,
+        ).pack(side="right")
+
+        self.status_label = ttk.Label(outer, text="", style="Subtitle.TLabel")
+        self.status_label.pack(side="bottom", anchor="w", pady=(10, 4))
+
         body = ttk.Frame(outer)
         body.pack(fill="both", expand=True)
 
@@ -261,14 +276,6 @@ class PhotoCatalogApp:
             self.tattoo_frame, textvariable=self.tattoo_location, values=[], state="readonly", width=22
         )
         self.tattoo_location_combo.pack(anchor="w", pady=(3, 0))
-
-        self.status_label = ttk.Label(outer, text="", style="Subtitle.TLabel")
-        self.status_label.pack(anchor="w", pady=(10, 4))
-
-        buttons = ttk.Frame(outer)
-        buttons.pack(fill="x", pady=(8, 0))
-        ttk.Button(buttons, text="Cancelar cola", command=self.cancel_queue).pack(side="left")
-        ttk.Button(buttons, text="Catalogar y siguiente", style="Primary.TButton", command=self.catalog_current).pack(side="right")
 
         self.load_current_photo()
 
