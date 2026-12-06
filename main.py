@@ -422,16 +422,16 @@ class PhotoCatalogApp:
         if not valid:
             messagebox.showwarning(
                 "Sin fotografías válidas",
-                f"No se han encontrado imágenes que Catalogador pueda abrir.\\n"
-                f"Archivos revisados: {len(candidates)}\\n"
+                f"No se han encontrado imágenes que Catalogador pueda abrir.\n"
+                f"Archivos revisados: {len(candidates)}\n"
                 f"Archivos descartados: {len(rejected)}",
             )
             if rejected and messagebox.askyesno(
                 "Ver detalles", "¿Quieres ver los nombres y los motivos de los archivos descartados?"
             ):
                 lines = ["ARCHIVOS DESCARTADOS Y MOTIVO:"]
-                lines.extend(f"\\n{path.name}\\n  Motivo: {reason}" for path, reason in rejected)
-                self.show_import_details("\\n".join(lines))
+                lines.extend(f"\n{path.name}\n  Motivo: {reason}" for path, reason in rejected)
+                self.show_import_details("\n".join(lines))
             return
 
         visual_by_path = {}
@@ -456,7 +456,7 @@ class PhotoCatalogApp:
         if recognized_paths:
             redo_recognized = messagebox.askyesno(
                 "Fotografías reconocidas",
-                f"He reconocido {len(recognized_paths)} fotografía(s) que ya habías procesado.\\n\\n¿Quieres volver a catalogarlas?",
+                f"He reconocido {len(recognized_paths)} fotografía(s) que ya habías procesado.\n\n¿Quieres volver a catalogarlas?",
             )
 
         pending, already_processed, duplicate_pairs = [], [], []
@@ -490,11 +490,11 @@ class PhotoCatalogApp:
             pending.append(path)
 
         summary = (
-            f"Archivos revisados: {len(candidates)}\\n"
-            f"Fotografías válidas: {len(valid)}\\n"
-            f"Nuevas para catalogar: {len(pending)}\\n"
-            f"Ya analizadas: {len(already_processed)}\\n"
-            f"Duplicadas en la selección: {len(duplicate_pairs)}\\n"
+            f"Archivos revisados: {len(candidates)}\n"
+            f"Fotografías válidas: {len(valid)}\n"
+            f"Nuevas para catalogar: {len(pending)}\n"
+            f"Ya analizadas: {len(already_processed)}\n"
+            f"Duplicadas en la selección: {len(duplicate_pairs)}\n"
             f"Descartadas con motivo: {len(rejected)}"
         )
         messagebox.showinfo("Resumen de importación", summary)
@@ -531,7 +531,7 @@ class PhotoCatalogApp:
             else:
                 detail_lines.append("No hay archivos descartados.")
 
-            self.show_import_details("\\n".join(detail_lines))
+            self.show_import_details("\n".join(detail_lines))
 
         if not pending:
             messagebox.showinfo(
