@@ -716,13 +716,11 @@ class PhotoCatalogApp:
             self.makeup_vars["facial_completo"].set(False)
 
     def toggle_tattoo(self):
-        if self.category_vars["tatuajes"].get():
-            self.tattoo_frame.pack(fill="x", anchor="w")
-        else:
-            self.tattoo_frame.pack_forget()
-            self.tattoo_zone.set("")
-            self.tattoo_location.set("")
-            self.tattoo_location_combo.configure(values=[])
+        # Los tatuajes se guardan en una única categoría, sin pedir ubicación.
+        self.tattoo_frame.pack_forget()
+        self.tattoo_zone.set("")
+        self.tattoo_location.set("")
+        self.tattoo_location_combo.configure(values=[])
 
     def update_tattoo_locations(self, _event=None):
         zone = self.tattoo_zone.get()
@@ -810,18 +808,9 @@ class PhotoCatalogApp:
             else:
                 self.makeup_vars["facial_completo"].set(False)
             self.makeup_frame.pack(fill="x", anchor="w")
-        elif category == "tatuajes" and len(parts) >= 3:
+        elif category == "tatuajes":
             self.category_vars["tatuajes"].set(True)
-            selected_zone = next((zone for zone in TATTOO_ZONES if safe_name(zone) == parts[1]), None)
-            selected_location = next(
-                (location for location in TATTOO_ZONES.get(selected_zone, []) if safe_name(location) == parts[2]),
-                None,
-            )
-            if selected_zone and selected_location:
-                self.tattoo_zone.set(selected_zone)
-                self.tattoo_location_combo.configure(values=TATTOO_ZONES[selected_zone])
-                self.tattoo_location.set(selected_location)
-                self.tattoo_frame.pack(fill="x", anchor="w")
+            self.tattoo_frame.pack_forget()
 
     def start_preview_drag(self, event):
         if self.preview_crop_mode:
@@ -907,10 +896,7 @@ class PhotoCatalogApp:
         for key, label in MAKEUP_OPTIONS:
             folder = Path("maquillaje") / key
             choices.append((f"Maquillaje / {label}", folder, False))
-        for zone, locations in TATTOO_ZONES.items():
-            for location in locations:
-                folder = Path("tatuajes") / safe_name(zone) / safe_name(location)
-                choices.append((f"Tatuajes / {zone} / {location}", folder, False))
+        choices.append(("Tatuajes", Path("tatuajes"), False))
 
         dialog = tk.Toplevel(self.root);
         dialog.title("Categoría del recorte")
@@ -1054,11 +1040,7 @@ class PhotoCatalogApp:
             for key in selected:
                 targets.append(("maquillaje", self.destination / "maquillaje" / key))
         if self.category_vars["tatuajes"].get():
-            zone = self.tattoo_zone.get()
-            location = self.tattoo_location.get()
-            if not zone or not location:
-                raise ValueError("Para catalogar Tatuajes, elige la zona corporal y el lugar concreto.")
-            targets.append(("tatuajes", self.destination / "tatuajes" / safe_name(zone) / safe_name(location)))
+            targets.append(("tatuajes", self.destination / "tatuajes"))
         if not targets:
             raise ValueError("Marca al menos una categoría para esta fotografía.")
         return targets
