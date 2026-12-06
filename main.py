@@ -880,9 +880,9 @@ class PhotoCatalogApp:
     def choose_crop_category(self):
         choices = []
         # Las categorías se pueden repetir para recortar varias personas u objetos.
-        exact_size_categories = {
-            "pose", "fondo", "ropa", "parte_arriba", "parte_abajo", "peinado"
-        }
+        # Solo estas tres categorías conservan exactamente el área marcada.
+        # El resto amplía el recorte un 50 % total, repartido alrededor.
+        exact_size_categories = {"peinado", "pose", "fondo"}
         for key, label in CATEGORIES:
             choices.append((label, key, key in exact_size_categories))
         for key, label in ACCESSORY_OPTIONS:
@@ -1099,7 +1099,7 @@ class PhotoCatalogApp:
                 if not record["exact"]:
                     box_w, box_h = x1-x0, y1-y0
                     cx, cy = (x0+x1)/2, (y0+y1)/2
-                    new_w, new_h = box_w*2.0, box_h*2.0
+                    new_w, new_h = box_w*1.5, box_h*1.5
                     x0, y0 = int(cx-new_w/2), int(cy-new_h/2)
                     x1, y1 = int(cx+new_w/2), int(cy+new_h/2)
                     x0, y0 = max(0,x0), max(0,y0)
