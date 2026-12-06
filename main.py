@@ -332,43 +332,97 @@ class PhotoCatalogApp:
         if not valid:
             messagebox.showwarning("Sin fotografías", "No se han encontrado archivos de imagen válidos.")
             return
-        recognized_count = 0
+
+        recognized_paths = []
         for path in valid:
             try:
                 if self.photo_hash(path) in self.processed_hashes:
-                    recognized_count += 1
+                    recognized_paths.append(path)
             except OSError:
                 pass
+
         redo_recognized = False
-        if recognized_count:
+        if recognized_paths:
             redo_recognized = messagebox.askyesno(
                 "Fotografías reconocidas",
-                f"He reconocido {recognized_count} fotografía(s) que ya habías procesado.\n\n¿Quieres volver a catalogarlas?",
+                f"He reconocido {len(recognized_paths)} fotografía(s) que ya habías procesado.\n\n¿Quieres volver a catalogarlas?",
             )
-        pending, seen, duplicates, unreadable = [], set(), 0, 0
+
+        pending, already_processed, duplicates, unreadable = [], [], [], []
+        seen = set()
         for path in valid:
             try:
                 fingerprint = self.photo_hash(path)
             except OSError:
-                unreadable += 1
+                unreadable.append(path)
                 continue
-            if (fingerprint in self.processed_hashes and not redo_recognized) or fingerprint in seen:
-                duplicates += 1
+
+            if fingerprint in seen:
+                duplicates.append(path)
                 continue
             seen.add(fingerprint)
+
+            if fingerprint in self.processed_hashes and not redo_recognized:
+                already_processed.append(path)
+                continue
             pending.append(path)
-        if duplicates or unreadable:
-            messages = []
-            if duplicates:
-                messages.append(f"{duplicates} repetida(s) u omitida(s) por estar procesadas o duplicadas")
-            if unreadable:
-                messages.append(f"{unreadable} archivo(s) que no se pudieron leer")
-            messagebox.showinfo("Revisión de fotografías", "\n".join(messages))
+
+        summary = (
+            f"Fotografías encontradas: {len(valid)}\n"
+            f"Nuevas para catalogar: {len(pending)}\n"
+            f"Ya analizadas: {len(already_processed)}\n"
+            f"Duplicadas en la selección: {len(duplicates)}\n"
+            f"No se pudieron leer: {len(unreadable)}"
+        )
+        messagebox.showinfo("Resumen de importación", summary)
+
+        if messagebox.askyesno(
+            "Detalles de la importación",
+            "¿Quieres ver los nombres de los archivos de cada grupo?",
+        ):
+            sections = [
+                ("Nuevas para catalogar", pending),
+                ("Ya analizadas", already_processed),
+                ("Duplicadas en la selección", duplicates),
+                ("No se pudieron leer", unreadable),
+            ]
+            detail_lines = []
+            for title, items in sections:
+                detail_lines.append(f"{title} ({len(items)}):")
+                detail_lines.extend(f"  • {path.name}" for path in items)
+                detail_lines.append("")
+            self.show_import_details("\n".join(detail_lines))
+
         if not pending:
-            messagebox.showinfo("Sin fotografías nuevas", "Todas las fotografías seleccionadas ya estaban procesadas o no se pudieron leer.")
+            messagebox.showinfo("Sin fotografías nuevas", "Todas las fotografías seleccionadas ya estaban procesadas, duplicadas o no se pudieron leer.")
             return
+
         self.files, self.index = pending, 0
         self.show_catalog()
+
+    def show_import_details(self, details):
+        window = tk.Toplevel(self.root)
+        window.title("Detalles de la importación")
+        window.geometry("700x520")
+        window.minsize(480, 320)
+        window.transient(self.root)
+
+        frame = ttk.Frame(window, padding=12)
+        frame.pack(fill="both", expand=True)
+        text_frame = ttk.Frame(frame)
+        text_frame.pack(fill="both", expand=True)
+
+        scrollbar = ttk.Scrollbar(text_frame, orient="vertical")
+        scrollbar.pack(side="right", fill="y")
+        text = tk.Text(text_frame, wrap="none", yscrollcommand=scrollbar.set)
+        text.pack(side="left", fill="both", expand=True)
+        scrollbar.configure(command=text.yview)
+        text.insert("1.0", details)
+        text.configure(state="disabled")
+
+        ttk.Button(frame, text="Cerrar", command=window.destroy).pack(anchor="e", pady=(10, 0))
+        window.grab_set()
+        self.root.wait_window(window)
 
     def consult_crops(self):
         selected = filedialog.askopenfilename(title="Selecciona la fotografía que quieres consultar", filetypes=IMAGE_TYPES)
