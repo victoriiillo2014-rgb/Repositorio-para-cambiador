@@ -84,6 +84,8 @@ class PhotoCatalogApp:
         self.registry_path = app_folder / "fotos_ya_analizadas.json"
         self.legacy_registry_path = app_folder / ".catalogador_registro.json"
         self.crop_registry_path = app_folder / ".catalogador_recortes.json"
+        self.history_reset_marker = app_folder / ".catalogador_historial_limpiado_v1"
+        self.reset_old_history_once()
         self.processed_hashes = self.load_registry()
         self.crop_registry = self.load_crop_registry()
         self.destination = app_folder / "Repositorio de fotos"
@@ -112,11 +114,31 @@ class PhotoCatalogApp:
         self.show_home()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
+    def reset_old_history_once(self):
+        """Limpia el historial previo una sola vez tras esta actualización."""
+        if self.history_reset_marker.exists():
+            return
+        for path in (
+            self.registry_path,
+            self.legacy_registry_path,
+            self.crop_registry_path,
+        ):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        try:
+            self.history_reset_marker.write_text(
+                "Historial anterior limpiado.\n",
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+
     def load_registry(self):
         """Carga las huellas SHA-256 de las fotografías ya procesadas."""
         try:
-            registry_source = self.registry_path if self.registry_path.exists() else self.legacy_registry_path
-            data = json.loads(registry_source.read_text(encoding="utf-8"))
+            data = json.loads(self.registry_path.read_text(encoding="utf-8"))
             if isinstance(data, list):
                 return {str(value) for value in data}
         except (OSError, json.JSONDecodeError):
