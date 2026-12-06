@@ -81,7 +81,8 @@ class PhotoCatalogApp:
         self.files = []
         self.index = 0
         app_folder = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
-        self.registry_path = app_folder / ".catalogador_registro.json"
+        self.registry_path = app_folder / "fotos_ya_analizadas.json"
+        self.legacy_registry_path = app_folder / ".catalogador_registro.json"
         self.crop_registry_path = app_folder / ".catalogador_recortes.json"
         self.processed_hashes = self.load_registry()
         self.crop_registry = self.load_crop_registry()
@@ -114,7 +115,8 @@ class PhotoCatalogApp:
     def load_registry(self):
         """Carga las huellas SHA-256 de las fotografías ya procesadas."""
         try:
-            data = json.loads(self.registry_path.read_text(encoding="utf-8"))
+            registry_source = self.registry_path if self.registry_path.exists() else self.legacy_registry_path
+            data = json.loads(registry_source.read_text(encoding="utf-8"))
             if isinstance(data, list):
                 return {str(value) for value in data}
         except (OSError, json.JSONDecodeError):
