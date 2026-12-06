@@ -375,58 +375,112 @@ class PhotoCatalogApp:
         except Exception as exc:
             messagebox.showerror("No se pudo abrir la fotografía", str(exc))
             return
+
         dialog = tk.Toplevel(self.root)
         dialog.title("Consultar recortes")
         dialog.transient(self.root)
         dialog.geometry("1000x720")
         dialog.minsize(720, 520)
         dialog.configure(bg="#f3f5f8")
+
         outer = ttk.Frame(dialog, padding=16)
         outer.pack(fill="both", expand=True)
         header = ttk.Frame(outer)
         header.pack(fill="x", pady=(0, 10))
         ttk.Label(header, text="Consultar recortes", style="Title.TLabel").pack(side="left")
         ttk.Label(header, text=photo_path.name, style="Subtitle.TLabel").pack(side="right")
-        canvas = tk.Canvas(outer, bg="#eef1f5", highlightthickness=0)
-        canvas.pack(fill="both", expand=True)
+
+        # La leyenda lateral evita que las etiquetas se tapen cuando los
+        # recortes están juntos o se superponen. Cada número de la leyenda
+        # coincide con el número dibujado sobre su recuadro.
+        content = ttk.Frame(outer)
+        content.pack(fill="both", expand=True)
+        canvas = tk.Canvas(content, bg="#eef1f5", highlightthickness=0)
+        canvas.pack(side="left", fill="both", expand=True)
+        legend = ttk.Frame(content, padding=(14, 8), style="Panel.TFrame")
+        legend.pack(side="right", fill="y", padx=(10, 0))
+        ttk.Label(legend, text="Recortes", style="PanelTitle.TLabel").pack(anchor="w", pady=(0, 8))
+
+        colors = [
+            "#b42318", "#175cd3", "#027a48", "#7a5af8", "#c11574",
+            "#b54708", "#026aa2", "#6941c6", "#087e8b", "#9e165f",
+        ]
+        label_counts = {}
+        prepared = []
+        for record in records:
+            label = record.get("label", "Recorte")
+            label_counts[label] = label_counts.get(label, 0) + 1
+            prepared.append((record, f"{label} {label_counts[label]}"))
+
+        for index, (record, display_label) in enumerate(prepared, start=1):
+            color = colors[(index - 1) % len(colors)]
+            item = ttk.Frame(legend, style="Panel.TFrame")
+            item.pack(fill="x", anchor="w", pady=3)
+            number_badge = tk.Label(
+                item, text=str(index), width=3, bg=color, fg="#ffffff",
+                font=("Segoe UI", 9, "bold"), padx=3, pady=2
+            )
+            number_badge.pack(side="left", padx=(0, 7))
+            ttk.Label(
+                item, text=display_label, style="Panel.TLabel",
+                wraplength=170, justify="left"
+            ).pack(side="left", fill="x", expand=True)
+
         photo_ref = {"image": None}
+
         def render(_event=None):
             cw, ch = max(1, canvas.winfo_width()), max(1, canvas.winfo_height())
-            scale = max(0.001, min((cw - 30) / image.width, (ch - 30) / image.height))
-            shown = image.resize((max(1, int(image.width * scale)), max(1, int(image.height * scale))), Image.Resampling.LANCZOS)
+            scale = max(0.001, min((cw - 24) / image.width, (ch - 24) / image.height))
+            shown = image.resize(
+                (max(1, int(image.width * scale)), max(1, int(image.height * scale))),
+                Image.Resampling.LANCZOS,
+            )
             photo_ref["image"] = ImageTk.PhotoImage(shown)
             canvas.delete("all")
             left, top = (cw - shown.width) / 2, (ch - shown.height) / 2
             canvas.create_image(left, top, image=photo_ref["image"], anchor="nw")
-            label_counts = {}
-            for number, record in enumerate(records, start=1):
+
+            for index, (record, _display_label) in enumerate(prepared, start=1):
                 try:
                     x0, y0, x1, y1 = record["box"]
-                    x0, y0, x1, y1 = left+x0*scale, top+y0*scale, left+x1*scale, top+y1*scale
-                    canvas.create_rectangle(x0, y0, x1, y1, outline="#b42318", width=2)
-                    label = record.get("label", "Recorte")
-                    label_counts[label] = label_counts.get(label, 0) + 1
-                    display_label = f"{label} {label_counts[label]}"
-                    text_id = canvas.create_text(x0+4, max(top, y0-20), text=display_label, anchor="nw",
-                                                 fill="#ffffff", font=("Segoe UI", 9, "bold"))
-                    bounds = canvas.bbox(text_id)
-                    if bounds:
-                        bg = canvas.create_rectangle(bounds[0]-3, bounds[1]-2, bounds[2]+3, bounds[3]+2,
-                                                     fill="#b42318", outline="#b42318")
-                        canvas.tag_lower(bg, text_id)
+                    x0, y0, x1, y1 = (
+                        left + x0 * scale, top + y0 * scale,
+                        left + x1 * scale, top + y1 * scale,
+                    )
+                    color = colors[(index - 1) % len(colors)]
+                    canvas.create_rectangle(x0, y0, x1, y1, outline=color, width=3)
+                    # El número permanece dentro del recuadro incluso si
+                    # varios recortes comparten o cruzan la misma zona.
+                    marker_x = min(max(x0 + 5, left + 2), left + shown.width - 22)
+                    marker_y = min(max(y0 + 5, top + 2), top + shown.height - 22)
+                    canvas.create_rectangle(
+                        marker_x, marker_y, marker_x + 20, marker_y + 20,
+                        fill=color, outline=color,
+                    )
+                    canvas.create_text(
+                        marker_x + 10, marker_y + 10, text=str(index),
+                        fill="#ffffff", font=("Segoe UI", 9, "bold"),
+                    )
                 except (KeyError, TypeError, ValueError):
                     continue
+
         canvas.bind("<Configure>", render)
         if not records:
-            ttk.Label(outer, text="Esta fotografía está analizada, pero no tiene recortes guardados.",
-                      style="Subtitle.TLabel").pack(anchor="w", pady=(8, 0))
+            ttk.Label(
+                outer,
+                text="Esta fotografía está analizada, pero no tiene recortes guardados.",
+                style="Subtitle.TLabel",
+            ).pack(anchor="w", pady=(8, 0))
+
         footer = ttk.Frame(outer)
         footer.pack(fill="x", pady=(10, 0))
         button_text = "Volver al modo edición" if allow_edit else "Volver al menú principal"
-        ttk.Button(footer, text=button_text, command=dialog.destroy, style="Primary.TButton").pack(side="right")
+        ttk.Button(
+            footer, text=button_text, command=dialog.destroy, style="Primary.TButton"
+        ).pack(side="right")
+
         dialog.grab_set()
         dialog.wait_window()
-
 
 
     def show_catalog(self):
