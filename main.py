@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 import os
 import shutil
 import sys
@@ -84,9 +85,11 @@ class PhotoCatalogApp:
         self.registry_path = app_folder / "fotos_ya_analizadas.json"
         self.legacy_registry_path = app_folder / ".catalogador_registro.json"
         self.crop_registry_path = app_folder / ".catalogador_recortes.json"
+        self.visual_hash_path = app_folder / "fotos_hash_visuales.json"
         self.history_reset_marker = app_folder / ".catalogador_historial_limpiado_v1"
         self.reset_old_history_once()
         self.processed_hashes = self.load_registry()
+        self.processed_visual_hashes = self.load_visual_registry()
         self.crop_registry = self.load_crop_registry()
         self.destination = app_folder / "Repositorio de fotos"
         self.create_catalog_structure()
@@ -122,6 +125,7 @@ class PhotoCatalogApp:
             self.registry_path,
             self.legacy_registry_path,
             self.crop_registry_path,
+            self.visual_hash_path,
         ):
             try:
                 path.unlink(missing_ok=True)
@@ -144,6 +148,23 @@ class PhotoCatalogApp:
         except (OSError, json.JSONDecodeError):
             pass
         return set()
+
+    def load_visual_registry(self):
+        try:
+            data = json.loads(self.visual_hash_path.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return {str(value) for value in data}
+        except (OSError, json.JSONDecodeError):
+            pass
+        return set()
+
+    def save_visual_registry(self):
+        temporary = self.visual_hash_path.with_suffix(".tmp")
+        temporary.write_text(
+            json.dumps(sorted(self.processed_visual_hashes), ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        temporary.replace(self.visual_hash_path)
 
     def save_registry(self):
         """Guarda las huellas SHA-256 de las fotografías procesadas."""
@@ -184,9 +205,41 @@ class PhotoCatalogApp:
                 digest.update(chunk)
         return digest.hexdigest()
 
+    @staticmethod
+    def photo_visual_hash(path):
+        """Huella perceptual resistente a cambios moderados de tamaño y compresión."""
+        with Image.open(path) as source:
+            image = ImageOps.exif_transpose(source).convert("L").resize((32, 32), Image.Resampling.LANCZOS)
+            pixels = list(image.getdata())
+        size = 32
+        coefficients = []
+        for v in range(8):
+            for u in range(8):
+                total = 0.0
+                for y in range(size):
+                    cy = math.cos((2 * y + 1) * v * math.pi / (2 * size))
+                    row = y * size
+                    for x in range(size):
+                        total += pixels[row + x] * math.cos((2 * x + 1) * u * math.pi / (2 * size)) * cy
+                coefficients.append(total)
+        middle = sorted(coefficients[1:])[len(coefficients[1:]) // 2]
+        return "".join("1" if value > middle else "0" for value in coefficients[1:])
+
+    @staticmethod
+    def visual_hash_distance(first, second):
+        return sum(a != b for a, b in zip(first, second))
+
+    def matches_processed_visual(self, visual_hash):
+        return any(self.visual_hash_distance(visual_hash, known) <= 5 for known in self.processed_visual_hashes)
+
     def mark_processed(self, path, crop_records=None):
         fingerprint = self.photo_hash(path)
         self.processed_hashes.add(fingerprint)
+        try:
+            self.processed_visual_hashes.add(self.photo_visual_hash(path))
+            self.save_visual_registry()
+        except (OSError, ValueError):
+            pass
         self.crop_registry[fingerprint] = {
             "records": [
                 {
@@ -352,12 +405,16 @@ class PhotoCatalogApp:
                 self.show_import_details("\n".join(str(path) for path in invalid_images))
             return
 
+        visual_by_path = {}
         recognized_paths = []
         for path in valid:
             try:
-                if self.photo_hash(path) in self.processed_hashes:
+                exact_match = self.photo_hash(path) in self.processed_hashes
+                visual_hash = self.photo_visual_hash(path)
+                visual_by_path[path] = visual_hash
+                if exact_match or self.matches_processed_visual(visual_hash):
                     recognized_paths.append(path)
-            except OSError:
+            except (OSError, ValueError):
                 pass
 
         redo_recognized = False
@@ -368,20 +425,23 @@ class PhotoCatalogApp:
             )
 
         pending, already_processed, duplicates, unreadable = [], [], [], list(invalid_images)
-        seen = set()
+        seen_visual = []
+        seen_exact = set()
         for path in valid:
             try:
                 fingerprint = self.photo_hash(path)
-            except OSError:
+                visual_hash = visual_by_path.get(path) or self.photo_visual_hash(path)
+            except (OSError, ValueError):
                 unreadable.append(path)
                 continue
 
-            if fingerprint in seen:
+            if fingerprint in seen_exact or any(self.visual_hash_distance(visual_hash, known) <= 5 for known in seen_visual):
                 duplicates.append(path)
                 continue
-            seen.add(fingerprint)
+            seen_exact.add(fingerprint)
+            seen_visual.append(visual_hash)
 
-            if fingerprint in self.processed_hashes and not redo_recognized:
+            if (fingerprint in self.processed_hashes or self.matches_processed_visual(visual_hash)) and not redo_recognized:
                 already_processed.append(path)
                 continue
             pending.append(path)
