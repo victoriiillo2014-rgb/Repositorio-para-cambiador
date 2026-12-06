@@ -390,9 +390,9 @@ class PhotoCatalogApp:
         ttk.Label(header, text="Consultar recortes", style="Title.TLabel").pack(side="left")
         ttk.Label(header, text=photo_path.name, style="Subtitle.TLabel").pack(side="right")
 
-        # La leyenda lateral evita que las etiquetas se tapen cuando los
-        # recortes están juntos o se superponen. Cada número de la leyenda
-        # coincide con el número dibujado sobre su recuadro.
+        # La leyenda muestra las etiquetas reales, sin numerar recortes.
+        # Los recortes del mismo tipo comparten color; los accesorios usan
+        # un único color común para todas sus subcategorías.
         content = ttk.Frame(outer)
         content.pack(fill="both", expand=True)
         canvas = tk.Canvas(content, bg="#eef1f5", highlightthickness=0)
@@ -405,27 +405,30 @@ class PhotoCatalogApp:
             "#b42318", "#175cd3", "#027a48", "#7a5af8", "#c11574",
             "#b54708", "#026aa2", "#6941c6", "#087e8b", "#9e165f",
         ]
-        label_counts = {}
         prepared = []
         type_colors = {}
+        legend_items = []
+        seen_legend = set()
         for record in records:
             label = record.get("label", "Recorte")
-            label_counts[label] = label_counts.get(label, 0) + 1
-            # Todos los subtipos de Accesorios comparten color; el resto
-            # conserva un color propio por tipo de recorte.
             color_key = "Accesorios" if label.startswith("Accesorios /") else label
             if color_key not in type_colors:
                 type_colors[color_key] = colors[len(type_colors) % len(colors)]
-            prepared.append((record, f"{label} {label_counts[label]}", type_colors[color_key]))
+            color = type_colors[color_key]
+            prepared.append((record, label, color))
+            legend_key = (color_key, label)
+            if legend_key not in seen_legend:
+                seen_legend.add(legend_key)
+                legend_items.append((label, color))
 
-        for index, (record, display_label, color) in enumerate(prepared, start=1):
+        for display_label, color in legend_items:
             item = ttk.Frame(legend, style="Panel.TFrame")
             item.pack(fill="x", anchor="w", pady=3)
-            number_badge = tk.Label(
-                item, text=str(index), width=3, bg=color, fg="#ffffff",
-                font=("Segoe UI", 9, "bold"), padx=3, pady=2
+            color_mark = tk.Label(
+                item, text=" ", width=2, bg=color, fg="#ffffff",
+                padx=3, pady=2
             )
-            number_badge.pack(side="left", padx=(0, 7))
+            color_mark.pack(side="left", padx=(0, 7))
             ttk.Label(
                 item, text=display_label, style="Panel.TLabel",
                 wraplength=170, justify="left"
@@ -445,7 +448,7 @@ class PhotoCatalogApp:
             left, top = (cw - shown.width) / 2, (ch - shown.height) / 2
             canvas.create_image(left, top, image=photo_ref["image"], anchor="nw")
 
-            for index, (record, _display_label, color) in enumerate(prepared, start=1):
+            for record, _display_label, color in prepared:
                 try:
                     x0, y0, x1, y1 = record["box"]
                     x0, y0, x1, y1 = (
@@ -453,18 +456,6 @@ class PhotoCatalogApp:
                         left + x1 * scale, top + y1 * scale,
                     )
                     canvas.create_rectangle(x0, y0, x1, y1, outline=color, width=3)
-                    # El número permanece dentro del recuadro incluso si
-                    # varios recortes comparten o cruzan la misma zona.
-                    marker_x = min(max(x0 + 5, left + 2), left + shown.width - 22)
-                    marker_y = min(max(y0 + 5, top + 2), top + shown.height - 22)
-                    canvas.create_rectangle(
-                        marker_x, marker_y, marker_x + 20, marker_y + 20,
-                        fill=color, outline=color,
-                    )
-                    canvas.create_text(
-                        marker_x + 10, marker_y + 10, text=str(index),
-                        fill="#ffffff", font=("Segoe UI", 9, "bold"),
-                    )
                 except (KeyError, TypeError, ValueError):
                     continue
 
