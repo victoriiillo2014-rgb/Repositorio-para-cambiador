@@ -29,14 +29,22 @@ CATEGORIES = [
 ]
 
 ACCESSORY_OPTIONS = [
+    ("complementos_cabeza", "Complementos de cabeza"),
+    ("complementos_pelo", "Complementos de pelo"),
+    ("gafas", "Gafas"),
     ("pendientes", "Pendientes"),
+    ("piercing", "Piercing"),
     ("collares", "Collares"),
-    ("gargantillas", "Gargantillas"),
+    ("reloj", "Reloj"),
     ("pulseras", "Pulseras"),
     ("anillos", "Anillos"),
+    ("bolsos_rinoneras", "Bolsos y riñoneras"),
+    ("cinturones", "Cinturones"),
+    ("guantes", "Guantes"),
     ("tobilleras", "Tobilleras"),
-    ("piercing", "Piercing"),
-    ("relojes", "Relojes"),
+    ("medias", "Medias"),
+    ("calcetines", "Calcetines"),
+    ("tatuaje", "Tatuaje"),
 ]
 
 MAKEUP_OPTIONS = [
