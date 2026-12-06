@@ -442,15 +442,13 @@ class PhotoCatalogApp:
                 self.show_import_details("\n".join(lines))
             return
 
-        visual_by_path = {}
         recognized_paths = []
         hash_errors = []
         for path in valid:
             try:
-                exact_match = self.photo_hash(path) in self.processed_hashes
-                visual_hash = self.photo_visual_hash(path)
-                visual_by_path[path] = visual_hash
-                if exact_match or self.matches_processed_visual(visual_hash):
+                # Solo una coincidencia SHA-256 exacta permite marcar una foto
+                # como ya procesada. El parecido visual no demuestra que sea la misma foto.
+                if self.photo_hash(path) in self.processed_hashes:
                     recognized_paths.append(path)
             except (OSError, ValueError) as exc:
                 hash_errors.append((path, f"No se pudo calcular la huella de imagen: {exc}"))
@@ -468,31 +466,24 @@ class PhotoCatalogApp:
             )
 
         pending, already_processed, duplicate_pairs = [], [], []
-        seen_visual = []
         seen_exact = {}
         for path in valid:
             try:
                 fingerprint = self.photo_hash(path)
-                visual_hash = visual_by_path[path]
             except (OSError, ValueError) as exc:
                 rejected.append((path, f"No se pudo leer o analizar la imagen: {exc}"))
                 continue
 
+            # Duplicado significa archivo idéntico byte a byte, aunque tenga otro nombre.
+            # No usamos la huella perceptual: confundía fotos distintas pero parecidas.
             matching_original = seen_exact.get(fingerprint)
-            if matching_original is None:
-                for known_hash, known_path in seen_visual:
-                    if self.visual_hash_distance(visual_hash, known_hash) <= 5:
-                        matching_original = known_path
-                        break
-
             if matching_original is not None:
                 duplicate_pairs.append((matching_original, path))
                 continue
 
             seen_exact[fingerprint] = path
-            seen_visual.append((visual_hash, path))
 
-            if (fingerprint in self.processed_hashes or self.matches_processed_visual(visual_hash)) and not redo_recognized:
+            if fingerprint in self.processed_hashes and not redo_recognized:
                 already_processed.append(path)
                 continue
             pending.append(path)
