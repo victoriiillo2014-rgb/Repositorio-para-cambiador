@@ -76,6 +76,14 @@ class PhotoCatalogApp:
     def __init__(self, root):
         self.root = root
         self.root.title(APP_TITLE)
+        # Usa el mismo icono de Cambiador tanto en la ventana como en sus diálogos.
+        resource_folder = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+        icon_path = resource_folder / "icono.ico"
+        if icon_path.exists():
+            try:
+                self.root.iconbitmap(default=str(icon_path))
+            except tk.TclError:
+                pass
         self.root.geometry("1040x740")
         self.root.minsize(850, 620)
 
