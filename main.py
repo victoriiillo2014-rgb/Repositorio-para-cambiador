@@ -407,13 +407,18 @@ class PhotoCatalogApp:
         ]
         label_counts = {}
         prepared = []
+        type_colors = {}
         for record in records:
             label = record.get("label", "Recorte")
             label_counts[label] = label_counts.get(label, 0) + 1
-            prepared.append((record, f"{label} {label_counts[label]}"))
+            # Todos los subtipos de Accesorios comparten color; el resto
+            # conserva un color propio por tipo de recorte.
+            color_key = "Accesorios" if label.startswith("Accesorios /") else label
+            if color_key not in type_colors:
+                type_colors[color_key] = colors[len(type_colors) % len(colors)]
+            prepared.append((record, f"{label} {label_counts[label]}", type_colors[color_key]))
 
-        for index, (record, display_label) in enumerate(prepared, start=1):
-            color = colors[(index - 1) % len(colors)]
+        for index, (record, display_label, color) in enumerate(prepared, start=1):
             item = ttk.Frame(legend, style="Panel.TFrame")
             item.pack(fill="x", anchor="w", pady=3)
             number_badge = tk.Label(
@@ -440,14 +445,13 @@ class PhotoCatalogApp:
             left, top = (cw - shown.width) / 2, (ch - shown.height) / 2
             canvas.create_image(left, top, image=photo_ref["image"], anchor="nw")
 
-            for index, (record, _display_label) in enumerate(prepared, start=1):
+            for index, (record, _display_label, color) in enumerate(prepared, start=1):
                 try:
                     x0, y0, x1, y1 = record["box"]
                     x0, y0, x1, y1 = (
                         left + x0 * scale, top + y0 * scale,
                         left + x1 * scale, top + y1 * scale,
                     )
-                    color = colors[(index - 1) % len(colors)]
                     canvas.create_rectangle(x0, y0, x1, y1, outline=color, width=3)
                     # El número permanece dentro del recuadro incluso si
                     # varios recortes comparten o cruzan la misma zona.
