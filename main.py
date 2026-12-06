@@ -1057,13 +1057,9 @@ class PhotoCatalogApp:
                 folder.mkdir(parents=True, exist_ok=True)
                 target = self.non_overwriting_path(folder, source.name)
                 shutil.copy2(source, target)
-            folder_occurrences = {}
-            for record in self.crop_records:
+            for number, record in enumerate(self.crop_records, start=1):
                 folder = self.destination / record["folder"]
                 folder.mkdir(parents=True, exist_ok=True)
-                folder_key = str(Path(record["folder"]))
-                folder_occurrences[folder_key] = folder_occurrences.get(folder_key, 0) + 1
-                occurrence = folder_occurrences[folder_key]
                 x0, y0, x1, y1 = record["box"]
                 if not record["exact"]:
                     box_w, box_h = x1-x0, y1-y0
@@ -1074,7 +1070,7 @@ class PhotoCatalogApp:
                     x0, y0 = max(0,x0), max(0,y0)
                     x1, y1 = min(self.preview_source_image.width,x1), min(self.preview_source_image.height,y1)
                 crop = self.preview_source_image.crop((x0,y0,x1,y1))
-                base_name = source.stem if occurrence == 1 else f"{source.stem}_{occurrence}"
+                base_name = source.stem if number == 1 else f"{source.stem}_{number}"
                 filename = f"{base_name}.jpg"
                 target = self.non_overwriting_path(folder, filename)
                 crop.save(target, format="JPEG", quality=95, optimize=True)
