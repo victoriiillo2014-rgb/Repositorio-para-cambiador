@@ -293,7 +293,7 @@ class PhotoCatalogApp:
         ).pack(anchor="w", pady=(22, 0))
         ttk.Label(
             outer,
-            text=f"Versión: Catalogador 1.02  ·  Fecha de última compilación: {self.build_date()}",
+            text=f"Versión: Catalogador 1.03  ·  Fecha de última compilación: {self.build_date()}",
             style="Subtitle.TLabel",
         ).pack(anchor="w", side="bottom", pady=(18, 0))
 
