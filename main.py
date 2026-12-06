@@ -9,7 +9,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
 
-from PIL import Image, ImageOps, ImageTk
+from PIL import Image, ImageOps, ImageTk, UnidentifiedImageError
 
 
 APP_TITLE = "Catalogador de fotografías"
@@ -382,31 +382,61 @@ class PhotoCatalogApp:
         self.process_selected_paths(paths)
 
     @staticmethod
-    def is_readable_image(path):
+    def image_rejection_reason(path):
+        """Devuelve el motivo concreto por el que un archivo no se puede abrir como imagen."""
         try:
             with Image.open(path) as image:
                 image.verify()
-            return True
-        except Exception:
-            return False
+            return None
+        except UnidentifiedImageError:
+            return (
+                "Formato no reconocido: el contenido no parece ser una imagen válida. "
+                "Si Windows lo muestra como documento HTML de Chrome, puede ser una página "
+                "web y no el archivo de imagen en sí."
+            )
+        except PermissionError:
+            return "Acceso denegado: no hay permiso para leer este archivo."
+        except FileNotFoundError:
+            return "El archivo ha desaparecido o ya no está disponible."
+        except OSError as exc:
+            detail = str(exc).strip() or exc.__class__.__name__
+            return f"Error de lectura o imagen dañada: {detail}"
+        except Exception as exc:
+            detail = str(exc).strip() or exc.__class__.__name__
+            return f"Error inesperado ({exc.__class__.__name__}): {detail}"
+
+    @staticmethod
+    def is_readable_image(path):
+        return PhotoCatalogApp.image_rejection_reason(path) is None
 
     def process_selected_paths(self, paths):
         candidates = [Path(p) for p in paths if Path(p).is_file()]
-        valid = [path for path in candidates if self.is_readable_image(path)]
-        invalid_images = [path for path in candidates if not self.is_readable_image(path)]
+        valid, rejected = [], []
+        for path in candidates:
+            reason = self.image_rejection_reason(path)
+            if reason is None:
+                valid.append(path)
+            else:
+                rejected.append((path, reason))
+
         if not valid:
             messagebox.showwarning(
                 "Sin fotografías válidas",
-                f"No se han encontrado imágenes que Catalogador pueda abrir.\n"
-                f"Archivos revisados: {len(candidates)}\n"
-                f"No son imágenes válidas o no se pueden leer: {len(invalid_images)}",
+                f"No se han encontrado imágenes que Catalogador pueda abrir.\\n"
+                f"Archivos revisados: {len(candidates)}\\n"
+                f"Archivos descartados: {len(rejected)}",
             )
-            if invalid_images and messagebox.askyesno("Ver detalles", "¿Quieres ver los nombres de los archivos descartados?"):
-                self.show_import_details("\n".join(str(path) for path in invalid_images))
+            if rejected and messagebox.askyesno(
+                "Ver detalles", "¿Quieres ver los nombres y los motivos de los archivos descartados?"
+            ):
+                lines = ["ARCHIVOS DESCARTADOS Y MOTIVO:"]
+                lines.extend(f"\\n{path.name}\\n  Motivo: {reason}" for path, reason in rejected)
+                self.show_import_details("\\n".join(lines))
             return
 
         visual_by_path = {}
         recognized_paths = []
+        hash_errors = []
         for path in valid:
             try:
                 exact_match = self.photo_hash(path) in self.processed_hashes
@@ -414,32 +444,45 @@ class PhotoCatalogApp:
                 visual_by_path[path] = visual_hash
                 if exact_match or self.matches_processed_visual(visual_hash):
                     recognized_paths.append(path)
-            except (OSError, ValueError):
-                pass
+            except (OSError, ValueError) as exc:
+                hash_errors.append((path, f"No se pudo calcular la huella de imagen: {exc}"))
+
+        for path, reason in hash_errors:
+            rejected.append((path, reason))
+            if path in valid:
+                valid.remove(path)
 
         redo_recognized = False
         if recognized_paths:
             redo_recognized = messagebox.askyesno(
                 "Fotografías reconocidas",
-                f"He reconocido {len(recognized_paths)} fotografía(s) que ya habías procesado.\n\n¿Quieres volver a catalogarlas?",
+                f"He reconocido {len(recognized_paths)} fotografía(s) que ya habías procesado.\\n\\n¿Quieres volver a catalogarlas?",
             )
 
-        pending, already_processed, duplicates, unreadable = [], [], [], list(invalid_images)
+        pending, already_processed, duplicate_pairs = [], [], []
         seen_visual = []
-        seen_exact = set()
+        seen_exact = {}
         for path in valid:
             try:
                 fingerprint = self.photo_hash(path)
-                visual_hash = visual_by_path.get(path) or self.photo_visual_hash(path)
-            except (OSError, ValueError):
-                unreadable.append(path)
+                visual_hash = visual_by_path[path]
+            except (OSError, ValueError) as exc:
+                rejected.append((path, f"No se pudo leer o analizar la imagen: {exc}"))
                 continue
 
-            if fingerprint in seen_exact or any(self.visual_hash_distance(visual_hash, known) <= 5 for known in seen_visual):
-                duplicates.append(path)
+            matching_original = seen_exact.get(fingerprint)
+            if matching_original is None:
+                for known_hash, known_path in seen_visual:
+                    if self.visual_hash_distance(visual_hash, known_hash) <= 5:
+                        matching_original = known_path
+                        break
+
+            if matching_original is not None:
+                duplicate_pairs.append((matching_original, path))
                 continue
-            seen_exact.add(fingerprint)
-            seen_visual.append(visual_hash)
+
+            seen_exact[fingerprint] = path
+            seen_visual.append((visual_hash, path))
 
             if (fingerprint in self.processed_hashes or self.matches_processed_visual(visual_hash)) and not redo_recognized:
                 already_processed.append(path)
@@ -447,34 +490,54 @@ class PhotoCatalogApp:
             pending.append(path)
 
         summary = (
-            f"Archivos revisados: {len(candidates)}\n"
-            f"Fotografías válidas: {len(valid)}\n"
-            f"Nuevas para catalogar: {len(pending)}\n"
-            f"Ya analizadas: {len(already_processed)}\n"
-            f"Duplicadas en la selección: {len(duplicates)}\n"
-            f"No se pudieron leer: {len(unreadable)}"
+            f"Archivos revisados: {len(candidates)}\\n"
+            f"Fotografías válidas: {len(valid)}\\n"
+            f"Nuevas para catalogar: {len(pending)}\\n"
+            f"Ya analizadas: {len(already_processed)}\\n"
+            f"Duplicadas en la selección: {len(duplicate_pairs)}\\n"
+            f"Descartadas con motivo: {len(rejected)}"
         )
         messagebox.showinfo("Resumen de importación", summary)
 
         if messagebox.askyesno(
             "Detalles de la importación",
-            "¿Quieres ver los nombres de los archivos de cada grupo?",
+            "¿Quieres ver los nombres de cada grupo y comprobar las parejas de duplicados?",
         ):
-            sections = [
-                ("Nuevas para catalogar", pending),
-                ("Ya analizadas", already_processed),
-                ("Duplicadas en la selección", duplicates),
-                ("No se pudieron leer", unreadable),
-            ]
             detail_lines = []
-            for title, items in sections:
+            for title, items in [
+                ("Nuevas para catalogar", pending),
+                ("Ya analizadas anteriormente", already_processed),
+            ]:
                 detail_lines.append(f"{title} ({len(items)}):")
                 detail_lines.extend(f"  • {path.name}" for path in items)
                 detail_lines.append("")
-            self.show_import_details("\n".join(detail_lines))
+
+            detail_lines.append(f"DUPLICADOS EN ESTA SELECCIÓN ({len(duplicate_pairs)}):")
+            if duplicate_pairs:
+                for original, copy in duplicate_pairs:
+                    detail_lines.append(f"ORIGINAL: {original.name}")
+                    detail_lines.append(f"  Copia encontrada: {copy.name}")
+                    detail_lines.append("")
+            else:
+                detail_lines.append("No se han encontrado parejas duplicadas.")
+                detail_lines.append("")
+
+            detail_lines.append(f"ARCHIVOS DESCARTADOS ({len(rejected)}):")
+            if rejected:
+                for path, reason in rejected:
+                    detail_lines.append(path.name)
+                    detail_lines.append(f"  Motivo: {reason}")
+                    detail_lines.append("")
+            else:
+                detail_lines.append("No hay archivos descartados.")
+
+            self.show_import_details("\\n".join(detail_lines))
 
         if not pending:
-            messagebox.showinfo("Sin fotografías nuevas", "Todas las fotografías seleccionadas ya estaban procesadas, duplicadas o no se pudieron leer.")
+            messagebox.showinfo(
+                "Sin fotografías nuevas",
+                "Todas las fotografías seleccionadas ya estaban procesadas, duplicadas o no se pudieron leer.",
+            )
             return
 
         self.files, self.index = pending, 0
