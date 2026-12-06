@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import sys
+from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
@@ -81,7 +82,9 @@ class PhotoCatalogApp:
         self.index = 0
         app_folder = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
         self.registry_path = app_folder / ".catalogador_registro.json"
+        self.crop_registry_path = app_folder / ".catalogador_recortes.json"
         self.processed_hashes = self.load_registry()
+        self.crop_registry = self.load_crop_registry()
         self.destination = app_folder / "Repositorio de fotos"
         self.create_catalog_structure()
         self.preview_image = None
@@ -119,13 +122,35 @@ class PhotoCatalogApp:
         return set()
 
     def save_registry(self):
-        """Guarda únicamente huellas, nunca imágenes ni rutas originales."""
+        """Guarda las huellas SHA-256 de las fotografías procesadas."""
         temporary = self.registry_path.with_suffix(".tmp")
         temporary.write_text(
             json.dumps(sorted(self.processed_hashes), ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
         temporary.replace(self.registry_path)
+
+    def load_crop_registry(self):
+        try:
+            data = json.loads(self.crop_registry_path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, json.JSONDecodeError):
+            return {}
+
+    def save_crop_registry(self):
+        temporary = self.crop_registry_path.with_suffix(".tmp")
+        temporary.write_text(
+            json.dumps(self.crop_registry, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        temporary.replace(self.crop_registry_path)
+
+    def build_date(self):
+        target = Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)
+        try:
+            return datetime.fromtimestamp(target.stat().st_mtime).strftime("%d/%m/%Y %H:%M")
+        except OSError:
+            return "No disponible"
 
     @staticmethod
     def photo_hash(path):
@@ -135,9 +160,22 @@ class PhotoCatalogApp:
                 digest.update(chunk)
         return digest.hexdigest()
 
-    def mark_processed(self, path):
-        self.processed_hashes.add(self.photo_hash(path))
+    def mark_processed(self, path, crop_records=None):
+        fingerprint = self.photo_hash(path)
+        self.processed_hashes.add(fingerprint)
+        self.crop_registry[fingerprint] = {
+            "records": [
+                {
+                    "box": list(record["box"]),
+                    "label": record["label"],
+                    "folder": str(record["folder"]),
+                    "exact": bool(record.get("exact", False)),
+                }
+                for record in (crop_records or [])
+            ]
+        }
         self.save_registry()
+        self.save_crop_registry()
 
     def create_catalog_structure(self):
         """Prepara todas las carpetas del catálogo desde la primera apertura."""
@@ -202,7 +240,14 @@ class PhotoCatalogApp:
             foreground="#667085",
             wraplength=780,
         ).pack(anchor="w", pady=(7, 16))
-        ttk.Button(panel, text="Elegir fotografías", style="Primary.TButton", command=self.choose_photos).pack(anchor="w")
+        import_buttons = ttk.Frame(panel, style="Panel.TFrame")
+        import_buttons.pack(anchor="w")
+        ttk.Button(import_buttons, text="Elegir archivos sueltos", style="Primary.TButton",
+                   command=self.choose_photos).pack(side="left", padx=(0, 8))
+        ttk.Button(import_buttons, text="Elegir una carpeta",
+                   command=self.choose_folder).pack(side="left")
+        ttk.Button(panel, text="Consultar recortes",
+                   command=self.consult_crops).pack(anchor="w", pady=(12, 0))
 
         dest_panel = ttk.Frame(outer, style="Panel.TFrame", padding=28)
         dest_panel.pack(fill="x")
@@ -222,6 +267,11 @@ class PhotoCatalogApp:
             text="Tus originales siempre se conservan. La aplicación trabaja haciendo copias.",
             style="Subtitle.TLabel",
         ).pack(anchor="w", pady=(22, 0))
+        ttk.Label(
+            outer,
+            text=f"Versión: Catalogador 1.02  ·  Fecha de última compilación: {self.build_date()}",
+            style="Subtitle.TLabel",
+        ).pack(anchor="w", side="bottom", pady=(18, 0))
 
     def choose_destination(self):
         selected = filedialog.askdirectory(title="Elige la carpeta donde crear el catálogo")
@@ -238,14 +288,26 @@ class PhotoCatalogApp:
                 self.destination_label.configure(text=str(self.destination))
 
     def choose_photos(self):
-        selected = filedialog.askopenfilenames(title="Selecciona las fotografías", filetypes=IMAGE_TYPES)
+        selected = filedialog.askopenfilenames(title="Selecciona uno o varios archivos", filetypes=IMAGE_TYPES)
+        if selected:
+            self.process_selected_paths([Path(p) for p in selected])
+
+    def choose_folder(self):
+        selected = filedialog.askdirectory(title="Selecciona una carpeta con fotografías")
         if not selected:
             return
-        valid = [Path(p) for p in selected if Path(p).is_file()]
-        if not valid:
-            messagebox.showwarning("Sin fotografías", "No se han encontrado archivos válidos.")
-            return
+        supported = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
+        paths = sorted(
+            (p for p in Path(selected).rglob("*") if p.is_file() and p.suffix.lower() in supported),
+            key=lambda p: str(p).lower(),
+        )
+        self.process_selected_paths(paths)
 
+    def process_selected_paths(self, paths):
+        valid = [Path(p) for p in paths if Path(p).is_file()]
+        if not valid:
+            messagebox.showwarning("Sin fotografías", "No se han encontrado archivos de imagen válidos.")
+            return
         recognized_count = 0
         for path in valid:
             try:
@@ -259,41 +321,110 @@ class PhotoCatalogApp:
                 "Fotografías reconocidas",
                 f"He reconocido {recognized_count} fotografía(s) que ya habías procesado.\n\n¿Quieres volver a catalogarlas?",
             )
-
-        pending = []
-        seen_in_selection = set()
-        duplicates = 0
-        unreadable = 0
+        pending, seen, duplicates, unreadable = [], set(), 0, 0
         for path in valid:
             try:
                 fingerprint = self.photo_hash(path)
             except OSError:
                 unreadable += 1
                 continue
-            if (fingerprint in self.processed_hashes and not redo_recognized) or fingerprint in seen_in_selection:
+            if (fingerprint in self.processed_hashes and not redo_recognized) or fingerprint in seen:
                 duplicates += 1
                 continue
-            seen_in_selection.add(fingerprint)
+            seen.add(fingerprint)
             pending.append(path)
-
         if duplicates or unreadable:
-            message = []
+            messages = []
             if duplicates:
-                message.append(f"{duplicates} repetida(s) u omitida(s) porque ya se habían procesado o aparecían duplicadas en la selección")
+                messages.append(f"{duplicates} repetida(s) u omitida(s) por estar procesadas o duplicadas")
             if unreadable:
-                message.append(f"{unreadable} archivo(s) que no se pudieron leer")
-            messagebox.showinfo("Revisión de fotografías", "\n".join(message))
-
+                messages.append(f"{unreadable} archivo(s) que no se pudieron leer")
+            messagebox.showinfo("Revisión de fotografías", "\n".join(messages))
         if not pending:
-            messagebox.showinfo(
-                "Sin fotografías nuevas",
-                "Todas las fotografías seleccionadas ya estaban procesadas o no se pudieron leer.",
-            )
+            messagebox.showinfo("Sin fotografías nuevas", "Todas las fotografías seleccionadas ya estaban procesadas o no se pudieron leer.")
             return
-
-        self.files = pending
-        self.index = 0
+        self.files, self.index = pending, 0
         self.show_catalog()
+
+    def consult_crops(self):
+        selected = filedialog.askopenfilename(title="Selecciona la fotografía que quieres consultar", filetypes=IMAGE_TYPES)
+        if not selected:
+            return
+        path = Path(selected)
+        try:
+            fingerprint = self.photo_hash(path)
+        except OSError as exc:
+            messagebox.showerror("No se pudo leer la fotografía", str(exc))
+            return
+        if fingerprint not in self.processed_hashes:
+            if messagebox.askyesno(
+                "Fotografía no analizada",
+                "Esta fotografía todavía no está analizada. ¿Quieres analizarla ahora?",
+            ):
+                self.files, self.index = [path], 0
+                self.show_catalog()
+            return
+        entry = self.crop_registry.get(fingerprint, {})
+        records = entry.get("records", []) if isinstance(entry, dict) else []
+        self.show_crop_review(path, records, allow_edit=False)
+
+    def show_crop_review(self, photo_path, records, allow_edit):
+        try:
+            with Image.open(photo_path) as source:
+                image = ImageOps.exif_transpose(source).convert("RGB").copy()
+        except Exception as exc:
+            messagebox.showerror("No se pudo abrir la fotografía", str(exc))
+            return
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Consultar recortes")
+        dialog.transient(self.root)
+        dialog.geometry("1000x720")
+        dialog.minsize(720, 520)
+        dialog.configure(bg="#f3f5f8")
+        outer = ttk.Frame(dialog, padding=16)
+        outer.pack(fill="both", expand=True)
+        header = ttk.Frame(outer)
+        header.pack(fill="x", pady=(0, 10))
+        ttk.Label(header, text="Consultar recortes", style="Title.TLabel").pack(side="left")
+        ttk.Label(header, text=photo_path.name, style="Subtitle.TLabel").pack(side="right")
+        canvas = tk.Canvas(outer, bg="#eef1f5", highlightthickness=0)
+        canvas.pack(fill="both", expand=True)
+        photo_ref = {"image": None}
+        def render(_event=None):
+            cw, ch = max(1, canvas.winfo_width()), max(1, canvas.winfo_height())
+            scale = max(0.001, min((cw - 30) / image.width, (ch - 30) / image.height))
+            shown = image.resize((max(1, int(image.width * scale)), max(1, int(image.height * scale))), Image.Resampling.LANCZOS)
+            photo_ref["image"] = ImageTk.PhotoImage(shown)
+            canvas.delete("all")
+            left, top = (cw - shown.width) / 2, (ch - shown.height) / 2
+            canvas.create_image(left, top, image=photo_ref["image"], anchor="nw")
+            for number, record in enumerate(records, start=1):
+                try:
+                    x0, y0, x1, y1 = record["box"]
+                    x0, y0, x1, y1 = left+x0*scale, top+y0*scale, left+x1*scale, top+y1*scale
+                    canvas.create_rectangle(x0, y0, x1, y1, outline="#b42318", width=2)
+                    label = record.get("label", f"Recorte {number}")
+                    text_id = canvas.create_text(x0+4, max(top, y0-20), text=label, anchor="nw",
+                                                 fill="#ffffff", font=("Segoe UI", 9, "bold"))
+                    bounds = canvas.bbox(text_id)
+                    if bounds:
+                        bg = canvas.create_rectangle(bounds[0]-3, bounds[1]-2, bounds[2]+3, bounds[3]+2,
+                                                     fill="#b42318", outline="#b42318")
+                        canvas.tag_lower(bg, text_id)
+                except (KeyError, TypeError, ValueError):
+                    continue
+        canvas.bind("<Configure>", render)
+        if not records:
+            ttk.Label(outer, text="Esta fotografía está analizada, pero no tiene recortes guardados.",
+                      style="Subtitle.TLabel").pack(anchor="w", pady=(8, 0))
+        footer = ttk.Frame(outer)
+        footer.pack(fill="x", pady=(10, 0))
+        button_text = "Volver al modo edición" if allow_edit else "Volver al menú principal"
+        ttk.Button(footer, text=button_text, command=dialog.destroy, style="Primary.TButton").pack(side="right")
+        dialog.grab_set()
+        dialog.wait_window()
+
+
 
     def show_catalog(self):
         self.clear()
@@ -408,8 +539,15 @@ class PhotoCatalogApp:
 
 
         self.crop_list_label = ttk.Label(categories_panel, text="Recortes: 0", background="#ffffff", foreground="#667085")
-        self.crop_list_label.pack(anchor="w", pady=(0, 6))
-        ttk.Button(categories_panel, text="Deshacer último recorte", command=self.undo_crop).pack(anchor="w", pady=(0, 8))
+        self.crop_list_label.pack(anchor="w", pady=(0, 4))
+        self.crop_counts_label = ttk.Label(categories_panel, text="Todavía no hay recortes",
+                                            background="#ffffff", foreground="#475467", justify="left")
+        self.crop_counts_label.pack(anchor="w", pady=(0, 8))
+        ttk.Button(categories_panel, text="Consultar recortes",
+                   command=lambda: self.show_crop_review(self.files[self.index], self.crop_records, True)
+                   ).pack(anchor="w", pady=(0, 6))
+        ttk.Button(categories_panel, text="Deshacer último recorte",
+                   command=self.undo_crop).pack(anchor="w", pady=(0, 8))
 
         for key, label in CATEGORIES:
             var = tk.BooleanVar(value=False)
@@ -672,7 +810,7 @@ class PhotoCatalogApp:
             return
         label, relative_folder, exact = choice
         self.crop_records.append({"box": box, "label": label, "folder": str(relative_folder), "exact": exact})
-        self.crop_list_label.configure(text=f"Recortes: {len(self.crop_records)}")
+        self.update_crop_summary()
         self.apply_crop_category_selection(relative_folder)
         # Tras asignar la categoría, salir del dibujo: así la persona puede
         # volver a hacer zoom o arrastrar la foto antes de marcar otro recorte.
@@ -700,28 +838,23 @@ class PhotoCatalogApp:
 
     def choose_crop_category(self):
         choices = []
-        # No ofrecer una carpeta que ya tenga un recorte en esta fotografía.
-        # Las subcategorías se filtran de forma independiente.
-        already_cropped = {str(Path(record["folder"])) for record in self.crop_records}
+        # Las categorías se pueden repetir para recortar varias personas u objetos.
         exact_size_categories = {
             "pose", "fondo", "ropa", "parte_arriba", "parte_abajo", "peinado"
         }
         for key, label in CATEGORIES:
-            if key not in already_cropped:
-                choices.append((label, key, key in exact_size_categories))
+            choices.append((label, key, key in exact_size_categories))
         for key, label in ACCESSORY_OPTIONS:
             folder = Path("accesorios") / key
-            if str(folder) not in already_cropped:
-                choices.append((f"Accesorios / {label}", folder, False))
+            choices.append((f"Accesorios / {label}", folder, False))
         for key, label in MAKEUP_OPTIONS:
             folder = Path("maquillaje") / key
-            if str(folder) not in already_cropped:
-                choices.append((f"Maquillaje / {label}", folder, False))
+            choices.append((f"Maquillaje / {label}", folder, False))
         for zone, locations in TATTOO_ZONES.items():
             for location in locations:
                 folder = Path("tatuajes") / safe_name(zone) / safe_name(location)
-                if str(folder) not in already_cropped:
-                    choices.append((f"Tatuajes / {zone} / {location}", folder, False))
+                choices.append((f"Tatuajes / {zone} / {location}", folder, False))
+
 
         if not choices:
             messagebox.showinfo(
@@ -757,11 +890,22 @@ class PhotoCatalogApp:
         dialog.wait_window()
         return result["choice"]
 
+    def update_crop_summary(self):
+        self.crop_list_label.configure(text=f"Recortes: {len(self.crop_records)}")
+        counts = {}
+        for record in self.crop_records:
+            label = record.get("label", "Sin categoría")
+            counts[label] = counts.get(label, 0) + 1
+        self.crop_counts_label.configure(
+            text="\n".join(f"{label}: {count}" for label, count in counts.items())
+            if counts else "Todavía no hay recortes"
+        )
+
     def undo_crop(self):
         if not self.crop_records:
             return
         self.crop_records.pop()
-        self.crop_list_label.configure(text=f"Recortes: {len(self.crop_records)}")
+        self.update_crop_summary()
 
     def render_preview(self, _event=None):
         if self.preview_source_image is None or not hasattr(self, "preview_canvas"):
@@ -804,7 +948,7 @@ class PhotoCatalogApp:
             var.set(False)
         self.crop_records = []
         if hasattr(self, "crop_list_label") and self.crop_list_label.winfo_exists():
-            self.crop_list_label.configure(text="Recortes: 0")
+            self.update_crop_summary()
         self.makeup_frame.pack_forget()
         self.accessory_frame.pack_forget()
         self.tattoo_frame.pack_forget()
@@ -816,7 +960,7 @@ class PhotoCatalogApp:
             with Image.open(path) as source:
                 self.preview_source_image = ImageOps.exif_transpose(source).convert("RGB").copy()
             self.crop_records = []
-            self.crop_list_label.configure(text="Recortes: 0")
+            self.update_crop_summary()
             self.preview_crop_mode = False
             self.preview_zoom = 1.0
             self.preview_pan_x = 0.0
@@ -890,7 +1034,7 @@ class PhotoCatalogApp:
     def discard_current(self):
         source = self.files[self.index]
         try:
-            self.mark_processed(source)
+            self.mark_processed(source, [])
         except OSError as exc:
             messagebox.showerror("No se pudo guardar el registro", str(exc))
             return
@@ -913,9 +1057,13 @@ class PhotoCatalogApp:
                 folder.mkdir(parents=True, exist_ok=True)
                 target = self.non_overwriting_path(folder, source.name)
                 shutil.copy2(source, target)
-            for number, record in enumerate(self.crop_records, start=1):
+            folder_occurrences = {}
+            for record in self.crop_records:
                 folder = self.destination / record["folder"]
                 folder.mkdir(parents=True, exist_ok=True)
+                folder_key = str(Path(record["folder"]))
+                folder_occurrences[folder_key] = folder_occurrences.get(folder_key, 0) + 1
+                occurrence = folder_occurrences[folder_key]
                 x0, y0, x1, y1 = record["box"]
                 if not record["exact"]:
                     box_w, box_h = x1-x0, y1-y0
@@ -926,10 +1074,11 @@ class PhotoCatalogApp:
                     x0, y0 = max(0,x0), max(0,y0)
                     x1, y1 = min(self.preview_source_image.width,x1), min(self.preview_source_image.height,y1)
                 crop = self.preview_source_image.crop((x0,y0,x1,y1))
-                filename = f"{source.stem}_recorte_{number}.jpg"
+                base_name = source.stem if occurrence == 1 else f"{source.stem}_{occurrence}"
+                filename = f"{base_name}.jpg"
                 target = self.non_overwriting_path(folder, filename)
                 crop.save(target, format="JPEG", quality=95, optimize=True)
-            self.mark_processed(source)
+            self.mark_processed(source, self.crop_records)
         except (ValueError, OSError, shutil.Error) as exc:
             messagebox.showerror("No se ha podido catalogar", str(exc))
             return
