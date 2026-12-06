@@ -398,13 +398,16 @@ class PhotoCatalogApp:
             canvas.delete("all")
             left, top = (cw - shown.width) / 2, (ch - shown.height) / 2
             canvas.create_image(left, top, image=photo_ref["image"], anchor="nw")
+            label_counts = {}
             for number, record in enumerate(records, start=1):
                 try:
                     x0, y0, x1, y1 = record["box"]
                     x0, y0, x1, y1 = left+x0*scale, top+y0*scale, left+x1*scale, top+y1*scale
                     canvas.create_rectangle(x0, y0, x1, y1, outline="#b42318", width=2)
-                    label = record.get("label", f"Recorte {number}")
-                    text_id = canvas.create_text(x0+4, max(top, y0-20), text=label, anchor="nw",
+                    label = record.get("label", "Recorte")
+                    label_counts[label] = label_counts.get(label, 0) + 1
+                    display_label = f"{label} {label_counts[label]}"
+                    text_id = canvas.create_text(x0+4, max(top, y0-20), text=display_label, anchor="nw",
                                                  fill="#ffffff", font=("Segoe UI", 9, "bold"))
                     bounds = canvas.bbox(text_id)
                     if bounds:
@@ -855,15 +858,6 @@ class PhotoCatalogApp:
                 folder = Path("tatuajes") / safe_name(zone) / safe_name(location)
                 choices.append((f"Tatuajes / {zone} / {location}", folder, False))
 
-
-        if not choices:
-            messagebox.showinfo(
-                "Categorías completadas",
-                "Ya has añadido un recorte a todas las categorías disponibles para esta fotografía.",
-                parent=self.root,
-            )
-            return None
-
         dialog = tk.Toplevel(self.root);
         dialog.title("Categoría del recorte")
         dialog.transient(self.root)
@@ -896,8 +890,18 @@ class PhotoCatalogApp:
         for record in self.crop_records:
             label = record.get("label", "Sin categoría")
             counts[label] = counts.get(label, 0) + 1
+        pretty_names = {
+            "Peinado": "Peinados recortados",
+            "Pose": "Poses recortadas",
+            "Rostro": "Rostros recortados",
+            "Ojos": "Ojos recortados",
+            "Labios": "Labios recortados",
+            "Uñas de manos": "Uñas de manos recortadas",
+            "Uñas de pies": "Uñas de pies recortadas",
+        }
         self.crop_counts_label.configure(
-            text="\n".join(f"{label}: {count}" for label, count in counts.items())
+            text="\n".join(f"{pretty_names.get(label, label + ' recortados')}: {count}"
+                           for label, count in counts.items())
             if counts else "Todavía no hay recortes"
         )
 
