@@ -27,6 +27,9 @@ jobs:
           pip install --prefer-binary --retries 3 --timeout 60 -r requirements.txt
           pip install --prefer-binary --retries 3 --timeout 60 pyinstaller
 
+      - name: Generar el icono compartido con Cambiador
+        run: python generar_icono.py
+
       - name: Comprobar sintaxis
         run: python -m compileall -q main.py
 
@@ -34,7 +37,7 @@ jobs:
         run: python -c "import main; print('Importación correcta')"
 
       - name: Crear aplicación Windows
-        run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name Catalogador main.py
+        run: python -m PyInstaller --noconfirm --clean --windowed --onedir --icon=icono.ico --add-data "icono.ico;." --name Catalogador main.py
 
       - name: Verificar ejecutable
         shell: pwsh
