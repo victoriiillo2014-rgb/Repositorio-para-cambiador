@@ -13,7 +13,7 @@ from PIL import Image, ImageOps, ImageTk
 
 APP_TITLE = "Catalogador de fotografías"
 IMAGE_TYPES = (
-    ("Imágenes", "*.jpg *.jpeg *.png *.webp *.bmp *.gif *.tif *.tiff"),
+    ("Imágenes y archivos web", "*.jpg *.jpeg *.png *.webp *.bmp *.gif *.tif *.tiff *.html *.htm"),
     ("Todos los archivos", "*.*"),
 )
 
@@ -320,17 +320,36 @@ class PhotoCatalogApp:
         selected = filedialog.askdirectory(title="Selecciona una carpeta con fotografías")
         if not selected:
             return
-        supported = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
+        # No filtrar por extensión: algunos archivos que contienen imágenes
+        # aparecen en Windows como documentos HTML de Chrome.
         paths = sorted(
-            (p for p in Path(selected).rglob("*") if p.is_file() and p.suffix.lower() in supported),
+            (p for p in Path(selected).rglob("*") if p.is_file()),
             key=lambda p: str(p).lower(),
         )
         self.process_selected_paths(paths)
 
+    @staticmethod
+    def is_readable_image(path):
+        try:
+            with Image.open(path) as image:
+                image.verify()
+            return True
+        except Exception:
+            return False
+
     def process_selected_paths(self, paths):
-        valid = [Path(p) for p in paths if Path(p).is_file()]
+        candidates = [Path(p) for p in paths if Path(p).is_file()]
+        valid = [path for path in candidates if self.is_readable_image(path)]
+        invalid_images = [path for path in candidates if not self.is_readable_image(path)]
         if not valid:
-            messagebox.showwarning("Sin fotografías", "No se han encontrado archivos de imagen válidos.")
+            messagebox.showwarning(
+                "Sin fotografías válidas",
+                f"No se han encontrado imágenes que Catalogador pueda abrir.\n"
+                f"Archivos revisados: {len(candidates)}\n"
+                f"No son imágenes válidas o no se pueden leer: {len(invalid_images)}",
+            )
+            if invalid_images and messagebox.askyesno("Ver detalles", "¿Quieres ver los nombres de los archivos descartados?"):
+                self.show_import_details("\n".join(str(path) for path in invalid_images))
             return
 
         recognized_paths = []
@@ -348,7 +367,7 @@ class PhotoCatalogApp:
                 f"He reconocido {len(recognized_paths)} fotografía(s) que ya habías procesado.\n\n¿Quieres volver a catalogarlas?",
             )
 
-        pending, already_processed, duplicates, unreadable = [], [], [], []
+        pending, already_processed, duplicates, unreadable = [], [], [], list(invalid_images)
         seen = set()
         for path in valid:
             try:
@@ -368,7 +387,8 @@ class PhotoCatalogApp:
             pending.append(path)
 
         summary = (
-            f"Fotografías encontradas: {len(valid)}\n"
+            f"Archivos revisados: {len(candidates)}\n"
+            f"Fotografías válidas: {len(valid)}\n"
             f"Nuevas para catalogar: {len(pending)}\n"
             f"Ya analizadas: {len(already_processed)}\n"
             f"Duplicadas en la selección: {len(duplicates)}\n"
