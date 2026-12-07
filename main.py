@@ -93,13 +93,14 @@ class PhotoCatalogApp:
         self.registry_path = app_folder / "fotos_ya_analizadas.json"
         self.legacy_registry_path = app_folder / ".catalogador_registro.json"
         self.crop_registry_path = app_folder / ".catalogador_recortes.json"
+        self.destination_config_path = app_folder / ".catalogador_config.json"
         self.visual_hash_path = app_folder / "fotos_hash_visuales.json"
         self.history_reset_marker = app_folder / ".catalogador_historial_limpiado_v1"
         self.reset_old_history_once()
         self.processed_hashes = self.load_registry()
         self.processed_visual_hashes = self.load_visual_registry()
         self.crop_registry = self.load_crop_registry()
-        self.destination = app_folder / "Repositorio de fotos"
+        self.destination = self.load_destination(app_folder)
         self.create_catalog_structure()
         self.preview_image = None
         self.preview_source_image = None
@@ -189,6 +190,27 @@ class PhotoCatalogApp:
             return data if isinstance(data, dict) else {}
         except (OSError, json.JSONDecodeError):
             return {}
+
+    def load_destination(self, app_folder):
+        """Recupera la última carpeta elegida, aunque ya existiera antes de la app."""
+        try:
+            data = json.loads(self.destination_config_path.read_text(encoding="utf-8"))
+            saved = data.get("destination") if isinstance(data, dict) else None
+            if saved:
+                return Path(saved).expanduser()
+        except (OSError, json.JSONDecodeError, TypeError):
+            pass
+        return app_folder / "Repositorio de fotos"
+
+    def save_destination(self):
+        """Guarda la ruta elegida para reutilizarla tras cerrar o actualizar la app."""
+        self.destination_config_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.destination_config_path.with_suffix(".tmp")
+        temporary.write_text(
+            json.dumps({"destination": str(self.destination.resolve())}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        temporary.replace(self.destination_config_path)
 
     def save_crop_registry(self):
         temporary = self.crop_registry_path.with_suffix(".tmp")
@@ -337,6 +359,11 @@ class PhotoCatalogApp:
         dest_panel = ttk.Frame(outer, style="Panel.TFrame", padding=28)
         dest_panel.pack(fill="x")
         ttk.Label(dest_panel, text="Carpeta de recortes:", style="PanelTitle.TLabel").pack(anchor="w")
+        self.destination_path_label = ttk.Label(
+            dest_panel, text=str(self.destination), background="#ffffff",
+            foreground="#667085", wraplength=850,
+        )
+        self.destination_path_label.pack(anchor="w", pady=(5, 0))
         crop_folder_buttons = ttk.Frame(dest_panel, style="Panel.TFrame")
         crop_folder_buttons.pack(anchor="w", pady=(12, 0))
         ttk.Button(
@@ -368,6 +395,8 @@ class PhotoCatalogApp:
             self.destination = Path(selected)
             try:
                 self.create_catalog_structure()
+                self.save_destination()
+                self.destination_path_label.configure(text=str(self.destination))
             except OSError as exc:
                 self.destination = previous_destination
                 messagebox.showerror("No se pudo preparar la carpeta", str(exc))
