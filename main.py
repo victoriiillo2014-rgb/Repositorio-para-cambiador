@@ -75,6 +75,8 @@ def safe_name(value):
 class PhotoCatalogApp:
     def __init__(self, root):
         self.root = root
+        self._modal_dialogs = []
+        self.root.bind("<Map>", self._restore_modal_dialogs, add="+")
         self.root.title(APP_TITLE)
         # Usa el mismo icono de Cambiador tanto en la ventana como en sus diálogos.
         resource_folder = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
@@ -579,12 +581,40 @@ class PhotoCatalogApp:
         self.files, self.index = pending, 0
         self.show_catalog()
 
+    def _register_modal_dialog(self, dialog):
+        """Keep modal child windows recoverable when Windows restores the main app."""
+        self._modal_dialogs = [item for item in self._modal_dialogs if item.winfo_exists()]
+        self._modal_dialogs.append(dialog)
+        dialog.bind("<Destroy>", lambda _event, item=dialog: self._forget_modal_dialog(item), add="+")
+
+    def _forget_modal_dialog(self, dialog):
+        self._modal_dialogs = [item for item in self._modal_dialogs if item is not dialog and item.winfo_exists()]
+
+    def _restore_modal_dialogs(self, _event=None):
+        # Windows can minimize the owner while leaving a grabbed Toplevel hidden.
+        # When the owner is mapped again, explicitly restore the active modal child.
+        def restore():
+            active = [item for item in self._modal_dialogs if item.winfo_exists()]
+            self._modal_dialogs = active
+            if not active or self.root.state() == "iconic":
+                return
+            dialog = active[-1]
+            try:
+                if dialog.state() in ("iconic", "withdrawn"):
+                    dialog.deiconify()
+                dialog.lift()
+                dialog.grab_set()
+            except tk.TclError:
+                pass
+        self.root.after_idle(restore)
+
     def show_import_details(self, details):
         window = tk.Toplevel(self.root)
         window.title("Detalles de la importación")
         window.geometry("700x520")
         window.minsize(480, 320)
         window.transient(self.root)
+        self._register_modal_dialog(window)
 
         frame = ttk.Frame(window, padding=12)
         frame.pack(fill="both", expand=True)
@@ -636,6 +666,7 @@ class PhotoCatalogApp:
         dialog = tk.Toplevel(self.root)
         dialog.title("Consultar recortes")
         dialog.transient(self.root)
+        self._register_modal_dialog(dialog)
         dialog.geometry("1000x720")
         dialog.minsize(720, 520)
         dialog.configure(bg="#f3f5f8")
@@ -1153,6 +1184,7 @@ class PhotoCatalogApp:
         dialog = tk.Toplevel(self.root);
         dialog.title("Categoría del recorte")
         dialog.transient(self.root)
+        self._register_modal_dialog(dialog)
         dialog.grab_set()
         dialog.resizable(False, False)
         frame = ttk.Frame(dialog, padding=18)
