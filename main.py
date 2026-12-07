@@ -336,16 +336,19 @@ class PhotoCatalogApp:
 
         dest_panel = ttk.Frame(outer, style="Panel.TFrame", padding=28)
         dest_panel.pack(fill="x")
-        ttk.Label(dest_panel, text="2. Carpeta donde guardar las copias", style="PanelTitle.TLabel").pack(anchor="w")
-        self.destination_label = ttk.Label(
-            dest_panel,
-            text=str(self.destination),
-            background="#ffffff",
-            foreground="#475467",
-            wraplength=800,
-        )
-        self.destination_label.pack(anchor="w", pady=(8, 12))
-        ttk.Button(dest_panel, text="Elegir carpeta de destino", command=self.choose_destination).pack(anchor="w")
+        ttk.Label(dest_panel, text="Carpeta de recortes:", style="PanelTitle.TLabel").pack(anchor="w")
+        crop_folder_buttons = ttk.Frame(dest_panel, style="Panel.TFrame")
+        crop_folder_buttons.pack(anchor="w", pady=(12, 0))
+        ttk.Button(
+            crop_folder_buttons,
+            text="Seleccionar",
+            command=self.choose_destination,
+        ).pack(side="left", padx=(0, 8))
+        ttk.Button(
+            crop_folder_buttons,
+            text="Abrir",
+            command=self.open_destination,
+        ).pack(side="left")
 
         ttk.Label(
             outer,
@@ -359,7 +362,7 @@ class PhotoCatalogApp:
         ).pack(anchor="w", side="bottom", pady=(18, 0))
 
     def choose_destination(self):
-        selected = filedialog.askdirectory(title="Elige la carpeta donde crear el catálogo")
+        selected = filedialog.askdirectory(title="Elige la carpeta donde guardar los recortes y las copias")
         if selected:
             previous_destination = self.destination
             self.destination = Path(selected)
@@ -369,8 +372,13 @@ class PhotoCatalogApp:
                 self.destination = previous_destination
                 messagebox.showerror("No se pudo preparar la carpeta", str(exc))
                 return
-            if hasattr(self, "destination_label") and self.destination_label.winfo_exists():
-                self.destination_label.configure(text=str(self.destination))
+
+    def open_destination(self):
+        try:
+            self.destination.mkdir(parents=True, exist_ok=True)
+            os.startfile(str(self.destination))
+        except OSError as exc:
+            messagebox.showerror("No se pudo abrir la carpeta", str(exc))
 
     def choose_photos(self):
         selected = filedialog.askopenfilenames(title="Selecciona uno o varios archivos", filetypes=IMAGE_TYPES)
@@ -1319,7 +1327,7 @@ class PhotoCatalogApp:
                 if not record["exact"]:
                     box_w, box_h = x1-x0, y1-y0
                     cx, cy = (x0+x1)/2, (y0+y1)/2
-                    new_w, new_h = box_w*1.5, box_h*1.5
+                    new_w, new_h = box_w*1.25, box_h*1.25
                     x0, y0 = int(cx-new_w/2), int(cy-new_h/2)
                     x1, y1 = int(cx+new_w/2), int(cy+new_h/2)
                     x0, y0 = max(0,x0), max(0,y0)
