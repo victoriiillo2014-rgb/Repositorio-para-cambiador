@@ -22,7 +22,7 @@ El ZIP contiene el ejecutable y sus archivos internos. No muevas el EXE fuera de
 - Selección de categorías para cada fotografía.
 - Dibujar recortes sobre la foto con zoom y desplazamiento; las coordenadas se calculan sobre la imagen original, no sobre el zoom.
 - Cada recorte se asigna a una categoría o subcategoría y se guarda como archivo independiente, sin copiar la foto completa a esa carpeta.
-- Los recortes incluyen un 25 % más de anchura y altura alrededor del área marcada, centrada; «Peinado», «Pose» y «Fondo» conservan el recuadro exacto. Los bordes de la foto limitan el recorte.
+- Los recortes incluyen un 25 % más de anchura y altura alrededor del área marcada, centrada; «Peinado», «Pose», «Fondo» y «Calzado» conservan el recuadro exacto. Los bordes de la foto limitan el recorte.
 - Botón «Deshacer último recorte» para retirar recortes uno a uno hasta volver a la foto sin recortes.
 - Si detecta fotos ya procesadas, pregunta si quieres volver a catalogarlas.
 - Copia (nunca mueve ni elimina los originales) las categorías generales marcadas.
