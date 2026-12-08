@@ -758,12 +758,27 @@ class PhotoCatalogApp:
         footer = ttk.Frame(outer)
         footer.pack(fill="x", pady=(10, 0))
         button_text = "Volver al modo edición" if allow_edit else "Volver al menú principal"
+        def close_review():
+            # Release the modal grab explicitly before destroying the child window.
+            try:
+                if dialog.grab_current() is dialog:
+                    dialog.grab_release()
+            except tk.TclError:
+                pass
+            try:
+                if dialog.winfo_exists():
+                    dialog.destroy()
+            except tk.TclError:
+                pass
+
         ttk.Button(
-            footer, text=button_text, command=dialog.destroy, style="Primary.TButton"
+            footer, text=button_text, command=close_review, style="Primary.TButton"
         ).pack(side="right")
 
+        dialog.protocol("WM_DELETE_WINDOW", close_review)
         dialog.grab_set()
-        dialog.wait_window()
+        # This dialog does not return a value to its caller. Keep the normal
+        # Tk mainloop running instead of opening a nested wait_window loop.
 
 
     def show_catalog(self):
@@ -1198,231 +1213,3 @@ class PhotoCatalogApp:
             label = selected.get()
             result["choice"] = next((item for item in choices if item[0] == label), None)
             dialog.destroy()
-        def cancel():
-            dialog.destroy()
-        buttons = ttk.Frame(frame)
-        buttons.pack(fill="x")
-        ttk.Button(buttons, text="Cancelar", command=cancel).pack(side="right")
-        ttk.Button(buttons, text="Aceptar", command=accept).pack(side="right", padx=(0, 8))
-        dialog.protocol("WM_DELETE_WINDOW", cancel)
-        dialog.wait_window()
-        return result["choice"]
-
-    def update_crop_summary(self):
-        self.crop_list_label.configure(text=f"Recortes: {len(self.crop_records)}")
-        counts = {}
-        for record in self.crop_records:
-            label = record.get("label", "Sin categoría")
-            counts[label] = counts.get(label, 0) + 1
-        pretty_names = {
-            "Peinado": "Peinados recortados",
-            "Pose": "Poses recortadas",
-            "Rostro": "Rostros recortados",
-            "Ojos": "Ojos recortados",
-            "Labios": "Labios recortados",
-            "Uñas de manos": "Uñas de manos recortadas",
-            "Uñas de pies": "Uñas de pies recortadas",
-        }
-        self.crop_counts_label.configure(
-            text="\n".join(f"{pretty_names.get(label, label + ' recortados')}: {count}"
-                           for label, count in counts.items())
-            if counts else "Todavía no hay recortes"
-        )
-
-    def undo_crop(self):
-        if not self.crop_records:
-            return
-        self.crop_records.pop()
-        self.update_crop_summary()
-
-    def render_preview(self, _event=None):
-        if self.preview_source_image is None or not hasattr(self, "preview_canvas"):
-            return
-        canvas = self.preview_canvas
-        cw, ch = max(1, canvas.winfo_width()), max(1, canvas.winfo_height())
-        fit = min((cw - 20) / self.preview_source_image.width, (ch - 20) / self.preview_source_image.height)
-        fit = max(0.001, fit)
-        self.preview_fit_scale = fit
-        scale = fit * self.preview_zoom
-        render_w = self.preview_source_image.width * scale
-        render_h = self.preview_source_image.height * scale
-        cap = min(1.0, 3000 / max(render_w, render_h))
-        actual_scale = scale * cap
-        width = max(1, int(self.preview_source_image.width * actual_scale))
-        height = max(1, int(self.preview_source_image.height * actual_scale))
-        display = self.preview_source_image.resize((width, height), Image.Resampling.LANCZOS)
-        self.preview_image = ImageTk.PhotoImage(display)
-        self.preview_render_scale = actual_scale
-        left = (canvas.winfo_width() - width) / 2 + self.preview_pan_x
-        top = (canvas.winfo_height() - height) / 2 + self.preview_pan_y
-        if self.preview_image_item is None:
-            self.preview_image_item = canvas.create_image(left, top, image=self.preview_image, anchor="nw")
-        else:
-            canvas.coords(self.preview_image_item, left, top)
-            canvas.itemconfigure(self.preview_image_item, image=self.preview_image)
-
-    def load_current_photo(self):
-        if not self.files or self.index >= len(self.files):
-            return
-        path = self.files[self.index]
-        self.progress_label.configure(text=f"Fotografía {self.index + 1} de {len(self.files)}")
-        self.filename_label.configure(text=path.name)
-        self.status_label.configure(text=f"Pendientes: {len(self.files) - self.index}")
-        for var in self.category_vars.values():
-            var.set(False)
-        for var in self.makeup_vars.values():
-            var.set(False)
-        for var in self.accessory_vars.values():
-            var.set(False)
-        self.crop_records = []
-        if hasattr(self, "crop_list_label") and self.crop_list_label.winfo_exists():
-            self.update_crop_summary()
-        self.makeup_frame.pack_forget()
-        self.accessory_frame.pack_forget()
-        self.tattoo_frame.pack_forget()
-        self.tattoo_zone.set("")
-        self.tattoo_location.set("")
-        self.tattoo_location_combo.configure(values=[])
-
-        try:
-            with Image.open(path) as source:
-                self.preview_source_image = ImageOps.exif_transpose(source).convert("RGB").copy()
-            self.crop_records = []
-            self.update_crop_summary()
-            self.preview_crop_mode = False
-            self.preview_zoom = 1.0
-            self.preview_pan_x = 0.0
-            self.preview_pan_y = 0.0
-            self.preview_image_item = None
-            self.preview_canvas.delete("all")
-            self.render_preview()
-        except Exception as exc:
-            self.preview_source_image = None
-            self.preview_image = None
-            self.preview_canvas.delete("all")
-            self.preview_canvas.create_text(
-                20, 20, anchor="nw",
-                text=f"No se puede mostrar la vista previa.\n{exc}",
-                fill="#667085",
-            )
-
-    def selected_destinations(self):
-        targets = []
-        for key, label in CATEGORIES:
-            if self.category_vars[key].get():
-                targets.append((key, self.destination / key))
-        if self.category_vars["accesorios"].get():
-            selected = [key for key, var in self.accessory_vars.items() if var.get()]
-            if not selected:
-                raise ValueError("Has marcado Accesorios, pero no has elegido ningún tipo.")
-            for key in selected:
-                targets.append(("accesorios", self.destination / "accesorios" / key))
-        if self.category_vars["maquillaje"].get():
-            selected = [key for key, var in self.makeup_vars.items() if var.get()]
-            if not selected:
-                raise ValueError("Has marcado Maquillaje, pero no has elegido su tipo.")
-            for key in selected:
-                targets.append(("maquillaje", self.destination / "maquillaje" / key))
-        if self.category_vars["tatuajes"].get():
-            targets.append(("tatuajes", self.destination / "tatuajes"))
-        if not targets:
-            raise ValueError("Marca al menos una categoría para esta fotografía.")
-        return targets
-
-    @staticmethod
-    def non_overwriting_path(folder, filename):
-        target = folder / filename
-        if not target.exists():
-            return target
-        stem, suffix = target.stem, target.suffix
-        counter = 2
-        while True:
-            candidate = folder / f"{stem}_{counter}{suffix}"
-            if not candidate.exists():
-                return candidate
-            counter += 1
-
-    def advance_queue(self):
-        self.index += 1
-        if self.index >= len(self.files):
-            self.files = []
-            self.index = 0
-            messagebox.showinfo(
-                "Cola terminada",
-                "No hay más pendientes.\n\nVuelve a importar más fotografías cuando quieras.",
-            )
-            self.show_home()
-        else:
-            self.load_current_photo()
-
-    def discard_current(self):
-        source = self.files[self.index]
-        try:
-            self.mark_processed(source, [])
-        except OSError as exc:
-            messagebox.showerror("No se pudo guardar el registro", str(exc))
-            return
-        self.advance_queue()
-
-    def catalog_current(self):
-        source = self.files[self.index]
-        try:
-            targets = self.selected_destinations() if any(var.get() for var in self.category_vars.values()) else []
-            if not targets and not self.crop_records:
-                raise ValueError("Marca una categoría de la fotografía o añade al menos un recorte.")
-            # Si se ha creado un recorte para una carpeta, guardar allí solo
-            # el recorte, no duplicar también la fotografía completa.
-            crop_target_folders = {
-                self.destination / Path(record["folder"]) for record in self.crop_records
-            }
-            for _category, folder in targets:
-                if folder in crop_target_folders:
-                    continue
-                folder.mkdir(parents=True, exist_ok=True)
-                target = self.non_overwriting_path(folder, source.name)
-                shutil.copy2(source, target)
-            for number, record in enumerate(self.crop_records, start=1):
-                folder = self.destination / record["folder"]
-                folder.mkdir(parents=True, exist_ok=True)
-                x0, y0, x1, y1 = record["box"]
-                if not record["exact"]:
-                    box_w, box_h = x1-x0, y1-y0
-                    cx, cy = (x0+x1)/2, (y0+y1)/2
-                    new_w, new_h = box_w*1.25, box_h*1.25
-                    x0, y0 = int(cx-new_w/2), int(cy-new_h/2)
-                    x1, y1 = int(cx+new_w/2), int(cy+new_h/2)
-                    x0, y0 = max(0,x0), max(0,y0)
-                    x1, y1 = min(self.preview_source_image.width,x1), min(self.preview_source_image.height,y1)
-                crop = self.preview_source_image.crop((x0,y0,x1,y1))
-                base_name = source.stem if number == 1 else f"{source.stem}_{number}"
-                filename = f"{base_name}.jpg"
-                target = self.non_overwriting_path(folder, filename)
-                crop.save(target, format="JPEG", quality=95, optimize=True)
-            self.mark_processed(source, self.crop_records)
-        except (ValueError, OSError, shutil.Error) as exc:
-            messagebox.showerror("No se ha podido catalogar", str(exc))
-            return
-
-        self.advance_queue()
-
-    def cancel_queue(self):
-        if messagebox.askyesno("Cancelar cola", "¿Quieres abandonar las fotografías que quedan pendientes?"):
-            self.files = []
-            self.index = 0
-            self.show_home()
-
-    def on_close(self):
-        if self.files and self.index < len(self.files):
-            if not messagebox.askyesno("Salir", "Hay fotografías pendientes. ¿Quieres cerrar la aplicación?"):
-                return
-        self.root.destroy()
-
-
-def main():
-    root = tk.Tk()
-    PhotoCatalogApp(root)
-    root.mainloop()
-
-
-if __name__ == "__main__":
-    main()
