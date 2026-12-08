@@ -635,13 +635,17 @@ class PhotoCatalogApp:
             except tk.TclError:
                 return
 
-            # Restore only the last registered dialog; it is the topmost modal.
-            dialog = active[-1]
+            # Restore the dialog stack in creation order, then return the grab
+            # to the last (topmost) modal window.
+            for dialog in active:
+                try:
+                    if dialog.state() in ("iconic", "withdrawn"):
+                        dialog.deiconify()
+                    dialog.lift()
+                except tk.TclError:
+                    continue
             try:
-                if dialog.state() in ("iconic", "withdrawn"):
-                    dialog.deiconify()
-                dialog.lift()
-                dialog.grab_set()
+                active[-1].grab_set()
             except tk.TclError:
                 pass
         try:
