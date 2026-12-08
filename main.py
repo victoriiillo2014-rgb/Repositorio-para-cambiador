@@ -1441,7 +1441,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main(    def _minimize_modal_dialogs(self, event=None):
+    main()    def _minimize_modal_dialogs(self, event=None):
         """Hide modal children when Windows minimizes the owner window."""
         if event is not None and event.widget is not self.root:
             return
@@ -1485,8 +1485,7 @@ if __name__ == "__main__":
             except tk.TclError:
                 return
 
-            # Restore only the last registered dialog; it is the topmost modal
-            # in the current workflow (for example, the crop-category selector).
+            # Restore only the last registered dialog; it is the topmost modal.
             dialog = active[-1]
             try:
                 if dialog.state() in ("iconic", "withdrawn"):
